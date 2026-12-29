@@ -1,0 +1,71 @@
+name: Build StudyOS Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - "android-app/**"
+      - ".github/workflows/build-android-apk.yml"
+
+jobs:
+  build-apk:
+    name: Build StudyOS-Android.apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Set up Java 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Capacitor dependencies
+        working-directory: android-app
+        run: npm install --no-audit --no-fund
+
+      - name: Generate and sync Android project
+        working-directory: android-app
+        run: |
+          if [ ! -d android ]; then
+            npx cap add android
+          fi
+          npx cap sync android
+
+      - name: Copy StudyOS launcher icons
+        working-directory: android-app
+        run: |
+          mkdir -p android/app/src/main/res/drawable
+          cp ../frontend/assets/icon-512.png android/app/src/main/res/drawable/studyos_icon.png || true
+
+      - name: Build Debug APK
+        working-directory: android-app/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Stage StudyOS-Android.apk
+        run: |
+          cp android-app/android/app/build/outputs/apk/debug/app-debug.apk StudyOS-Android.apk
+          ls -lh StudyOS-Android.apk
+
+      - name: Upload StudyOS-Android.apk artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: StudyOS-Android.apk
+          path: StudyOS-Android.apk
+          if-no-files-found: error
+          retention-days: 30

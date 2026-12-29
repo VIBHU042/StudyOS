@@ -1,0 +1,272 @@
+/* StudyOS Native-Style Mobile & Tablet UI (Desktop >= 1025px stays 100% untouched) */
+
+/* Global touch snappiness & safe overflow guards */
+html, body {
+  max-width: 100%;
+  overflow-x: hidden;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button, a, select, input, textarea, [role="button"] {
+  touch-action: manipulation;
+}
+
+/* Mobile Bottom Navigation Bar — hidden on desktop */
+.mobile-bottom-nav {
+  display: none;
+}
+
+body.auth-locked .mobile-bottom-nav,
+body.focus-fullscreen .mobile-bottom-nav {
+  display: none !important;
+}
+
+/* Tablet Portrait & Small Laptops (769px – 1024px) */
+@media (max-width: 1024px) {
+  .content {
+    max-width: 100%;
+    overflow-x: hidden;
+  }
+  .card {
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .grid-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .room-layout {
+    grid-template-columns: 1fr;
+  }
+  .participant-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Native Android Phone Experience (<= 768px) */
+@media (max-width: 768px) {
+  .topbar {
+    padding: env(safe-area-inset-top) 12px 0;
+    min-height: calc(56px + env(safe-area-inset-top));
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+  }
+
+  .topbar-title {
+    font-size: 16px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .content {
+    padding: 14px 12px calc(88px + env(safe-area-inset-bottom));
+  }
+
+  /* Smooth slide-over drawer with safe-area padding */
+  .sidebar {
+    width: min(84vw, 300px);
+    padding-top: calc(16px + env(safe-area-inset-top));
+    padding-bottom: calc(20px + env(safe-area-inset-bottom));
+    transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+    will-change: transform;
+  }
+
+  /* Touch-friendly >= 44px tap targets */
+  .btn,
+  .nav-btn,
+  .menu-btn,
+  .tab-btn,
+  .input,
+  .select {
+    min-height: 44px;
+  }
+
+  /* Prevent mobile browser zoom on form focus */
+  .input,
+  .select,
+  .textarea {
+    font-size: 16px;
+  }
+
+  .btn-icon {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  /* Responsive single-column stacking with zero horizontal overflow */
+  .grid-4,
+  .grid-3,
+  .grid-2,
+  .form-grid,
+  .track-grid,
+  .participant-grid,
+  .pulse-grid,
+  .theme-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .grid-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .form-grid .span-2 {
+    grid-column: span 1;
+  }
+
+  .page-header {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .page-header h1 {
+    font-size: 21px;
+  }
+
+  .page-header .row-wrap {
+    width: 100%;
+  }
+
+  .page-header .row-wrap .btn {
+    flex: 1;
+    justify-content: center;
+  }
+
+  /* Tables scroll cleanly inside their card instead of blowing out the viewport */
+  .card table,
+  .data-table {
+    display: block;
+    width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* Chat box sized for mobile dynamic viewport + soft keyboard */
+  .chat-box {
+    height: min(62dvh, 460px);
+  }
+
+  .chat-input-bar {
+    gap: 6px;
+    padding: 8px;
+  }
+
+  /* Bottom-sheet keyboard-safe modals */
+  .modal-backdrop {
+    align-items: flex-end;
+    padding: 0;
+  }
+
+  .modal-dialog,
+  .modal-dialog.wide {
+    width: 100%;
+    max-width: 100% !important;
+    max-height: 92dvh;
+    border-radius: 20px 20px 0 0;
+    margin: 0;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .modal-body {
+    max-height: calc(92dvh - 130px);
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* Toast sits cleanly above the bottom nav bar */
+  .toast-stack {
+    left: 12px;
+    right: 12px;
+    bottom: calc(76px + env(safe-area-inset-bottom));
+    max-width: none;
+  }
+
+  /* Auth gate centered with safe areas */
+  .auth-gate-screen {
+    padding: calc(16px + env(safe-area-inset-top)) 14px calc(24px + env(safe-area-inset-bottom));
+  }
+
+  .auth-gate-card {
+    padding: 20px 16px;
+    border-radius: 18px;
+  }
+
+  /* Fixed Native-Style Bottom Navigation Bar */
+  .mobile-bottom-nav {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 24;
+    background: color-mix(in srgb, var(--surface) 90%, transparent);
+    border-top: 1px solid var(--border);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
+  }
+
+  .mob-nav-btn {
+    appearance: none;
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    min-height: 48px;
+    padding: 4px 2px;
+    border-radius: 12px;
+    font-size: 10.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: color 0.14s ease, background 0.14s ease, transform 0.1s ease;
+  }
+
+  .mob-nav-btn svg {
+    width: 20px;
+    height: 20px;
+    flex-shrink: 0;
+  }
+
+  .mob-nav-btn:active {
+    transform: scale(0.94);
+  }
+
+  .mob-nav-btn.active {
+    color: var(--accent);
+    background: var(--accent-soft);
+  }
+
+  /* Sticker picker mobile sizing */
+  .sticker-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .sticker-tile svg {
+    width: 52px;
+    height: 52px;
+  }
+}
+
+/* Very small phones (<= 380px) */
+@media (max-width: 380px) {
+  .grid-4 {
+    grid-template-columns: 1fr;
+  }
+  .mob-nav-btn {
+    font-size: 10px;
+  }
+}
+
+@media print {
+  .mobile-bottom-nav { display: none !important; }
+}

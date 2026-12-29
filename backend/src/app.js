@@ -87,7 +87,17 @@ function createApp() {
 
   // Serve preserved StudyOS frontend + standalone Private Admin Portal page
   const frontendDir = path.resolve(__dirname, '../../frontend');
-  app.use(express.static(frontendDir));
+  app.use(express.static(frontendDir, {
+    maxAge: env.isProd ? '1h' : 0,
+    setHeaders(res, filePath) {
+      if (filePath.endsWith('sw.js') || filePath.endsWith('.html') || filePath.endsWith('.webmanifest')) {
+        res.setHeader('Cache-Control', 'no-cache');
+      }
+      if (filePath.endsWith('.webmanifest')) {
+        res.setHeader('Content-Type', 'application/manifest+json');
+      }
+    }
+  }));
   app.get('/admin', (_req, res) => {
     res.sendFile(path.join(frontendDir, 'admin.html'));
   });

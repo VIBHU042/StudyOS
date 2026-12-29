@@ -1,0 +1,19 @@
+{
+  "appId": "com.studyos.app",
+  "appName": "StudyOS",
+  "webDir": "www",
+  "bundledWebRuntime": false,
+  "server": {
+    "url": "https://studyos-1-t3e9.onrender.com",
+    "cleartext": false,
+    "allowNavigation": [
+      "studyos-1-t3e9.onrender.com"
+    ]
+  },
+  "android": {
+    "allowMixedContent": false,
+    "backgroundColor": "#0f1216",
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
+  }
+}
