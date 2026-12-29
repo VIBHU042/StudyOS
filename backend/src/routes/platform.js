@@ -307,7 +307,7 @@ router.get('/events', requireAuth, asyncHandler(async (req, res) => {
   const prisma = getPrisma();
   const [events, userBadges] = await Promise.all([
     prisma.event.findMany({ where: { active: true }, include: { badge: true }, orderBy: { startAt: 'desc' } }),
-    prisma.userBadge.findMany({ where: { userId: req.user.id }, include: { badge: true }, orderBy: { awardedAt: 'desc' } })
+    prisma.userBadge.findMany({ where: { userId: req.user.id }, include: { badge: true }, orderBy: { unlockedAt: 'desc' } })
   ]);
   const enriched = [];
   for (const ev of events) {
@@ -321,7 +321,7 @@ router.get('/events', requireAuth, asyncHandler(async (req, res) => {
       rewardClaimed: Boolean(part?.rewardClaimedAt)
     });
   }
-  res.json({ events: enriched, earnedBadges: userBadges.map(ub => ({ ...ub.badge, awardedAt: ub.awardedAt })) });
+  res.json({ events: enriched, earnedBadges: userBadges.map(ub => ({ ...ub.badge, unlockedAt: ub.unlockedAt })) });
 }));
 
 router.post('/events/:eventId/claim', requireAuth, asyncHandler(async (req, res) => {

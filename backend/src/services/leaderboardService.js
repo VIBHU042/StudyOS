@@ -28,7 +28,7 @@ async function getLeaderboard(prisma, { viewerId, scope = 'friends', metric = 'w
 
   const viewer = await prisma.user.findUnique({
     where: { id: viewerId },
-    include: { profile: true, rankingPreference: true }
+    include: { profile: true, rankingEntry: true }
   });
   const viewerTracks = Array.isArray(viewer?.profile?.examTrackIds) ? viewer.profile.examTrackIds : [];
   const targetTrack = cleanScope === 'exam' ? (examTrackId || viewerTracks[0] || null) : null;
@@ -47,11 +47,11 @@ async function getLeaderboard(prisma, { viewerId, scope = 'friends', metric = 'w
     const allowedIds = [viewerId, ...[...friendIds].filter(id => !blockedIds.has(id))];
     candidates = await prisma.user.findMany({
       where: { id: { in: allowedIds } },
-      include: { profile: true, privacySettings: true, rankingPreference: true }
+      include: { profile: true, privacySettings: true, rankingEntry: true }
     });
   } else {
     candidates = await prisma.user.findMany({
-      include: { profile: true, privacySettings: true, rankingPreference: true }
+      include: { profile: true, privacySettings: true, rankingEntry: true }
     });
     candidates = candidates.filter(u => u.id === viewerId || !blockedIds.has(u.id));
   }
@@ -59,7 +59,7 @@ async function getLeaderboard(prisma, { viewerId, scope = 'friends', metric = 'w
   const rows = [];
   for (const u of candidates) {
     const isSelf = u.id === viewerId;
-    const pref = u.rankingPreference || { optInGlobal: false, optInFriend: true, optInExam: false };
+    const pref = u.rankingEntry || { optInGlobal: false, optInFriend: true, optInExam: false };
     const privacy = u.privacySettings || {
       profileVisibility: 'friends',
       showStudyHours: true,
@@ -132,10 +132,10 @@ async function getLeaderboard(prisma, { viewerId, scope = 'friends', metric = 'w
     metric: cleanMetric,
     examTrackId: targetTrack,
     viewerOptedIn: cleanScope === 'global'
-      ? Boolean(viewer?.rankingPreference?.optInGlobal)
+      ? Boolean(viewer?.rankingEntry?.optInGlobal)
       : cleanScope === 'exam'
-        ? Boolean(viewer?.rankingPreference?.optInExam)
-        : Boolean(viewer?.rankingPreference?.optInFriend ?? true),
+        ? Boolean(viewer?.rankingEntry?.optInExam)
+        : Boolean(viewer?.rankingEntry?.optInFriend ?? true),
     entries: ranked
   };
 }

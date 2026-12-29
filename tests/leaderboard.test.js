@@ -39,7 +39,7 @@ function createLbMockPrisma() {
     if (model === 'user') {
       if (include.profile) out.profile = db.userProfile.find(p => p.userId === row.id) || null;
       if (include.privacySettings) out.privacySettings = db.privacySettings.find(p => p.userId === row.id) || null;
-      if (include.rankingPreference) out.rankingPreference = db.rankingPreference.find(p => p.userId === row.id) || null;
+      if (include.rankingEntry) out.rankingEntry = db.rankingPreference.find(p => p.userId === row.id) || null;
     }
     return out;
   }

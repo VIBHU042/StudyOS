@@ -37,10 +37,12 @@ function createApp() {
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '5mb' }));
 
-  // Health check
-  app.get('/api/health', (_req, res) => {
+  // Health checks (Render healthCheckPath uses /api/health)
+  const healthPayload = (_req, res) => {
     res.json({ status: 'ok', service: 'studyos-v4', realtime: 'socket.io', time: new Date().toISOString() });
-  });
+  };
+  app.get('/api/health', healthPayload);
+  app.get('/health', healthPayload);
 
   // CSRF defense-in-depth: reject cross-origin mutating requests in production
   app.use('/api', (req, res, next) => {

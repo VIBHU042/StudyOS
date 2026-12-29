@@ -1,5 +1,9 @@
 // Idempotent StudyOS v4 Seed: Exam Tracks, 18 Themes, Original Stickers, Badges, Store Items & Sample Event
-const { PrismaClient } = require('@prisma/client');
+const path = require('path');
+const { PrismaClient } = (() => {
+  try { return require(path.join(__dirname, '../backend/node_modules/@prisma/client')); }
+  catch (_) { return require('@prisma/client'); }
+})();
 const { EXAM_TRACKS } = require('../backend/src/utils/tracks');
 const { THEME_PRESETS } = require('../backend/src/utils/themes');
 const { STICKER_PACKS } = require('../backend/src/utils/stickers');

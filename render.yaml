@@ -5,8 +5,8 @@ services:
     name: studyos
     runtime: node
     plan: free
-    buildCommand: cd backend && npm ci && npm run prisma:generate
-    startCommand: cd backend && npm run prisma:migrate && npm run seed && npm start
+    buildCommand: cd backend && npm install && npx prisma generate --schema=../prisma/schema.prisma
+    startCommand: cd backend && npx prisma migrate deploy --schema=../prisma/schema.prisma && node ../prisma/seed.js && npm start
     healthCheckPath: /api/health
     envVars:
       - key: NODE_ENV
@@ -28,6 +28,10 @@ services:
       - key: APP_ORIGIN
         sync: false
       - key: SOCKET_CORS_ORIGIN
+        sync: false
+      - key: ADMIN_BOOTSTRAP_USERNAME
+        sync: false
+      - key: ADMIN_BOOTSTRAP_PASSWORD
         sync: false
       - key: ADMIN_EMAILS
         sync: false
