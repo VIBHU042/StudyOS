@@ -1724,14 +1724,103 @@ npm run dev</pre>
     }
   });
 
+  // ---- VIEW 6b: RANKINGS & LEADERBOARDS (Opt-in & Privacy Filtered) ----
+  async function loadRankings(scope = S.rankScope || 'friends', metric = S.rankMetric || 'weekly') {
+    S.view = 'rankings';
+    S.rankScope = scope;
+    S.rankMetric = metric;
+    setActiveNav('rankings');
+    stopTicker();
+    if (!renderAuthGate('Rankings')) return;
+    setHeader('Rankings', 'Opt-in leaderboards respecting your privacy settings');
+    try {
+      const r = await api.leaderboard(scope, metric);
+      const entries = r.entries || [];
+      const metricLabel = { weekly: 'Weekly (7d)', monthly: 'Monthly (30d)', xp: 'Lifetime XP', consistency: 'Streak' }[metric] || metric;
+      const scopeLabel = { friends: 'Friends', global: 'Global', exam: 'Exam Track' }[scope] || scope;
+      const fmtVal = (row) => row.unit === 'min' ? fmtMin(row.value) : `${row.value} ${row.unit}`;
+
+      renderMain(`
+        <div class="stack" style="gap:16px">
+          <div class="card" style="padding:14px">
+            <div class="between" style="flex-wrap:wrap;gap:10px">
+              <div class="row-wrap" style="gap:6px">
+                <span style="font-size:12px;color:var(--text-muted);margin-right:4px">Scope:</span>
+                ${['friends', 'global', 'exam'].map(sc => `
+                  <button type="button" class="btn btn-sm ${scope === sc ? 'btn-primary' : ''}" data-social="rank-filter" data-scope="${sc}" data-metric="${esc(metric)}">${sc === 'exam' ? 'Exam Track' : sc[0].toUpperCase() + sc.slice(1)}</button>
+                `).join('')}
+              </div>
+              <div class="row-wrap" style="gap:6px">
+                <span style="font-size:12px;color:var(--text-muted);margin-right:4px">Metric:</span>
+                ${[['weekly', 'Weekly'], ['monthly', 'Monthly'], ['xp', 'XP'], ['consistency', 'Consistency']].map(([m, label]) => `
+                  <button type="button" class="btn btn-sm ${metric === m ? 'btn-primary' : ''}" data-social="rank-filter" data-scope="${esc(scope)}" data-metric="${m}">${label}</button>
+                `).join('')}
+              </div>
+            </div>
+          </div>
+
+          ${!r.viewerOptedIn ? `
+            <div class="notice info">
+              <span>You are currently opted <strong>out</strong> of ${esc(scopeLabel)} rankings. You can opt in anytime in <button type="button" class="btn btn-sm" style="margin-left:6px" data-social="open" data-view="profile">Profile &amp; Privacy</button>.</span>
+            </div>` : ''}
+
+          <div class="card" style="padding:16px;overflow-x:auto">
+            <div class="between" style="margin-bottom:10px;flex-wrap:wrap;gap:6px">
+              <strong>${esc(scopeLabel)} Leaderboard · ${esc(metricLabel)}</strong>
+              <span class="badge">${entries.length} opted-in</span>
+            </div>
+            ${entries.length === 0
+              ? `<div style="font-size:13px;color:var(--text-muted);padding:16px 0;text-align:center">No opted-in users match this ranking filter yet.</div>`
+              : `<table style="width:100%;border-collapse:collapse;font-size:13px">
+                  <thead>
+                    <tr style="border-bottom:1px solid var(--border);text-align:left">
+                      <th style="padding:8px 6px;width:56px">Rank</th>
+                      <th style="padding:8px 6px">Aspirant</th>
+                      <th style="padding:8px 6px">StudyOS ID</th>
+                      <th style="padding:8px 6px;text-align:right">${esc(metricLabel)}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${entries.map(row => `
+                      <tr style="border-bottom:1px solid var(--border);background:${row.isSelf ? 'var(--accent-soft)' : 'transparent'}">
+                        <td class="mono" style="padding:8px 6px;font-weight:700">#${esc(row.rank)}</td>
+                        <td style="padding:8px 6px">
+                          <div style="display:flex;align-items:center;gap:8px">
+                            <span class="avatar" style="width:26px;height:26px;font-size:11px">${esc(initials(row.displayName))}</span>
+                            <div>
+                              <strong>${esc(row.displayName)}${row.isSelf ? ' (You)' : ''}</strong>
+                              ${row.username ? `<div style="font-size:11px;color:var(--text-muted)">@${esc(row.username)}</div>` : ''}
+                            </div>
+                          </div>
+                        </td>
+                        <td class="mono" style="padding:8px 6px;color:var(--text-muted)">${esc(row.studyOsId)}</td>
+                        <td class="mono" style="padding:8px 6px;text-align:right;font-weight:600">${esc(fmtVal(row))}</td>
+                      </tr>`).join('')}
+                  </tbody>
+                </table>`}
+          </div>
+          <div style="font-size:11.5px;color:var(--text-muted)">Only opted-in users who allow the corresponding visibility setting appear here. Ties share the same rank (standard competition ranking).</div>
+        </div>`);
+    } catch (err) {
+      renderMain(`<div class="notice warn"><span>${esc(err.message)}</span></div>`);
+    }
+  }
+
   function openSocialView(view) {
     if (view === 'friends') return loadFriends();
     if (view === 'rooms') return loadRooms();
     if (view === 'messages') return loadMessages();
     if (view === 'events') return loadEvents();
+    if (view === 'rankings') return loadRankings();
     if (view === 'profile') return loadMyProfile();
     if (view === 'admin') return loadAdmin();
   }
+
+  document.addEventListener('click', (e) => {
+    const el = e.target.closest('[data-social="rank-filter"]');
+    if (!el) return;
+    loadRankings(el.dataset.scope, el.dataset.metric);
+  });
 
   window.addEventListener('studyos:auth', () => {
     bindSocketEvents();

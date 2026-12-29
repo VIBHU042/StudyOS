@@ -165,6 +165,11 @@ window.StudyAPI = (function () {
     claimEvent: (eventId) => request(`/events/${eventId}/claim`, { method: 'POST' }),
     rankingPrefs: () => request('/rankings/preferences'),
     saveRankingPrefs: (body) => request('/rankings/preferences', { method: 'PUT', body }),
+    leaderboard: (scope = 'friends', metric = 'weekly', examTrackId = '') => {
+      const qs = new URLSearchParams({ scope, metric });
+      if (examTrackId) qs.set('examTrackId', examTrackId);
+      return request(`/rankings/leaderboard?${qs.toString()}`);
+    },
     adminStats: () => request('/admin/stats'),
     adminUsers: () => request('/admin/users'),
     adminCreateEvent: (body) => request('/admin/events', { method: 'POST', body }),

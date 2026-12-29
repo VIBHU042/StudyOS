@@ -343,6 +343,18 @@ router.put('/rankings/preferences', requireAuth, asyncHandler(async (req, res) =
   res.json({ preferences: pref });
 }));
 
+router.get('/rankings/leaderboard', requireAuth, asyncHandler(async (req, res) => {
+  const { getLeaderboard } = require('../services/leaderboardService');
+  const data = await getLeaderboard(getPrisma(), {
+    viewerId: req.user.id,
+    scope: String(req.query.scope || 'friends'),
+    metric: String(req.query.metric || 'weekly'),
+    examTrackId: req.query.examTrackId ? String(req.query.examTrackId) : null,
+    limit: req.query.limit ? Number(req.query.limit) : 50
+  });
+  res.json(data);
+}));
+
 // ============================================================
 // ADMIN DASHBOARD (Strict RBAC + Audit Logs)
 // ============================================================
