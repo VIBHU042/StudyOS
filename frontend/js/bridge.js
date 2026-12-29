@@ -495,7 +495,7 @@
         const ok = v.verified !== false;
         resultBox.innerHTML = `
           <div class="notice ${ok ? 'ok' : 'warn'}">
-            <span><strong>${ok ? 'VERIFIED' : 'CHECK TOTALS'}</strong> — Imported ${s.sessions ?? 0} sessions, ${s.chapters ?? 0} chapters, ${s.tests ?? 0} tests, ${s.xpLedger ?? 0} XP entries. Skipped ${s.skippedDuplicates ?? 0} duplicates. Cloud totals now: <strong>${after.counts?.sessions ?? 0} sessions</strong>, <strong>${after.counts?.tests ?? 0} tests</strong>, <strong>${after.xpBalance ?? 0} XP</strong>. Your <code>localStorage</code> was left untouched.</span>
+            <span><strong>${ok ? 'VERIFIED' : 'CHECK TOTALS'}</strong> — Imported <strong>${s.sessionsImported ?? s.sessions ?? 0}</strong> sessions, <strong>${s.chaptersImported ?? s.chapters ?? 0}</strong> chapters, <strong>${s.testReportsImported ?? s.tests ?? 0}</strong> test reports, <strong>${s.milestonesImported ?? s.milestones ?? 0}</strong> milestones, and <strong>${s.xpLedger ?? 0}</strong> XP entries (XP delta: <strong>${(s.xpDelta ?? 0) >= 0 ? '+' : ''}${s.xpDelta ?? 0}</strong>). Skipped <strong>${s.skippedDuplicates ?? 0}</strong> duplicates. Cloud totals now: <strong>${after.counts?.sessions ?? 0} sessions</strong>, <strong>${after.counts?.tests ?? 0} tests</strong>, <strong>${s.totalXp ?? after.xpBalance ?? 0} XP</strong> (Level <strong>${s.level ?? 1}</strong>). Your <code>localStorage</code> was left untouched.</span>
           </div>`;
         toast(ok ? 'Import complete & verified!' : 'Import finished — please check totals.', !ok);
         if (window.StudyCloudSync?.isActive()) {

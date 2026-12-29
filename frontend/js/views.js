@@ -28,16 +28,17 @@ window.StudyViews = (function () {
   function milestoneStrip(data) {
     const ms = nextMilestone(data);
     if (!ms) {
+      const hasAny = (data.milestones || []).length > 0;
       return `
         <div class="milestone-strip">
           <div class="milestone-info">
             <div class="milestone-days"><strong>—</strong><span>Set</span></div>
             <div>
-              <div style="font-weight:600;font-size:14px">All milestones completed</div>
-              <div style="font-size:12.5px;color:var(--text-muted)">Add your next exam or target date in Settings.</div>
+              <div style="font-weight:600;font-size:14px">${hasAny ? 'All milestones completed' : 'No milestones set'}</div>
+              <div style="font-size:12.5px;color:var(--text-muted)">${hasAny ? 'Add your next exam or target date in Settings.' : 'Add custom exam dates, boards, or mock series in Settings.'}</div>
             </div>
           </div>
-          <button class="btn btn-sm" data-action="go" data-view="settings">${I('settings')} Manage Milestones</button>
+          <button class="btn btn-sm ${hasAny ? '' : 'btn-primary'}" data-action="go" data-view="settings">${hasAny ? `${I('settings')} Manage Milestones` : `${I('plus')} Add Milestone`}</button>
         </div>`;
     }
     const dLeft = S.daysUntil(ms.date);
@@ -1199,7 +1200,12 @@ window.StudyViews = (function () {
             <button class="btn btn-sm btn-primary" data-action="open-add-milestone">${I('plus')} Add Milestone</button>
           </div>
           <div class="list">
-            ${data.milestones.map(m => `
+            ${(data.milestones || []).length === 0 ? `
+              <div class="empty-state" style="padding:20px 12px;text-align:center">
+                <div style="font-size:13.5px;font-weight:600;margin-bottom:4px">No milestones set</div>
+                <div style="font-size:12.5px;color:var(--text-muted);margin-bottom:10px">Add custom exam dates, boards, mocks, or paper deadlines anytime.</div>
+                <button class="btn btn-sm btn-primary" data-action="open-add-milestone">${I('plus')} Add Milestone</button>
+              </div>` : (data.milestones || []).map(m => `
               <div class="list-item">
                 <div class="list-item-main">
                   <button class="check-btn ${m.completed ? 'done' : ''}" data-action="toggle-milestone" data-id="${esc(m.id)}" aria-label="Toggle milestone">${m.completed ? I('check') : ''}</button>
@@ -1208,7 +1214,10 @@ window.StudyViews = (function () {
                     <div class="item-meta mono">${S.formatDateShort(m.date)} · ${m.completed ? 'Completed' : (S.daysUntil(m.date) + ' days')}</div>
                   </div>
                 </div>
-                <button class="btn btn-ghost btn-icon btn-sm" data-action="delete-milestone" data-id="${esc(m.id)}" aria-label="Delete milestone">${I('trash')}</button>
+                <div class="row" style="gap:4px">
+                  <button class="btn btn-ghost btn-icon btn-sm" data-action="edit-milestone" data-id="${esc(m.id)}" aria-label="Edit milestone" title="Edit">${I('edit')}</button>
+                  <button class="btn btn-ghost btn-icon btn-sm" data-action="delete-milestone" data-id="${esc(m.id)}" aria-label="Delete milestone" title="Delete">${I('trash')}</button>
+                </div>
               </div>`).join('')}
           </div>
         </div>
@@ -1217,13 +1226,14 @@ window.StudyViews = (function () {
           <div class="card-header">
             <div>
               <h2 class="card-title">Data & Backups</h2>
-              <p class="card-subtitle">Export JSON anytime, or import a backup from the original <strong>StudyOS.html (v1)</strong>.</p>
+              <p class="card-subtitle">Export JSON anytime, or import a <strong>StudyOS v1</strong> (<code>studyos-backup-*.json</code>) or v2 backup directly into PostgreSQL with preview &amp; duplicate protection.</p>
             </div>
           </div>
           <div class="row-wrap">
             <button class="btn" data-action="export-data">${I('download')} Export Student JSON</button>
-            <label class="btn" style="cursor:pointer">
-              ${I('upload')} Import JSON (v1 or v2)
+            <button class="btn btn-primary" data-bridge="open-migration">${I('upload')} Import StudyOS Backup (.json)</button>
+            <label class="btn" style="cursor:pointer" title="Local offline import">
+              ${I('upload')} Offline Import
               <input type="file" accept="application/json,.json" data-action="import-data" style="display:none">
             </label>
             <button class="btn btn-danger" data-action="reset-student-data">${I('trash')} Reset This Student</button>

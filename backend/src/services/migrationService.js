@@ -9,6 +9,38 @@ function stableKey(prefix, parts) {
   return `mig:${prefix}:${hash}`;
 }
 
+const V1_SUBJECT_MAP = {
+  maths: { name: 'Mathematics', color: '#2563eb' },
+  physics: { name: 'Physics', color: '#7c3aed' },
+  chem: { name: 'Chemistry', color: '#059669' },
+  drawing: { name: 'Drawing & Design', color: '#d97706' },
+  lr: { name: 'Logical Reasoning', color: '#0891b2' },
+  english: { name: 'English', color: '#db2777' },
+  gk: { name: 'General Knowledge', color: '#4f46e5' }
+};
+
+const V1_ACTIVITY_MAP = {
+  lec: 'Lecture',
+  prac: 'Practice',
+  asg: 'Assignment',
+  dpp: 'DPP',
+  mod: 'Module',
+  notes: 'Notes'
+};
+
+const V1_BOARD_EXAM_LABELS = {
+  board_physics: 'Board — Physics',
+  board_chem: 'Board — Chemistry',
+  english: 'Board — English',
+  board_maths: 'Board — Mathematics'
+};
+
+function mapV1Activity(act) {
+  if (!act) return 'Study';
+  const k = String(act).trim().toLowerCase();
+  return V1_ACTIVITY_MAP[k] || String(act).trim() || 'Study';
+}
+
 function normalizeLegacyChapters(rawChapters) {
   if (Array.isArray(rawChapters)) return rawChapters;
   if (!rawChapters || typeof rawChapters !== 'object') return [];
@@ -17,15 +49,22 @@ function normalizeLegacyChapters(rawChapters) {
     if (!Array.isArray(arr)) continue;
     for (const ch of arr) {
       if (!ch || !ch.name) continue;
+      const metaParts = [];
+      if (ch.notes) metaParts.push(String(ch.notes));
+      if (ch.questions || ch.correct) {
+        metaParts.push(`Practice: ${Number(ch.correct) || 0}/${Number(ch.questions) || 0}`);
+      }
+      if (ch.qtime) metaParts.push(`QTime: ${Number(ch.qtime) || 0}s`);
       out.push({
         id: ch.id || '',
-        subjectId: subId,
-        name: String(ch.name),
+        subjectId: ch.sub || subId,
+        name: String(ch.name).trim(),
         status: ch.status || (ch.done ? 'Mastered' : 'In Progress'),
         confidence: Number(ch.confidence) || (ch.done ? 4 : 3),
-        notes: String(ch.notes || ''),
-        url: String(ch.url || ''),
-        lastVideoTimestampSec: Number(ch.lastVideoTimestampSec || ch.videoTimestamp || 0) || 0
+        lectureTotalMin: Math.max(0, Math.round(Number(ch.length || ch.lectureTotalMin || 0) || 0)),
+        notes: metaParts.join(' · '),
+        url: String(ch.url || ch.resourceUrl || ''),
+        lastVideoTimestampSec: Math.max(0, Math.round(Number(ch.vpos ?? ch.lastVideoTimestampSec ?? ch.videoTimestamp ?? 0) || 0))
       });
     }
   }
@@ -47,6 +86,7 @@ function normalizeBackupPayload(raw) {
       markCorrect: Number(d.marking?.correct ?? 4),
       markIncorrect: Number(d.marking?.incorrect ?? -1),
       dailyGoalHours: Number(d.dailyGoalHours || 6),
+      xpPerLevel: Number(d.xpPerLevel || 500),
       gamificationEnabled: d.gamification !== false,
       focusConfig: d.focusConfig && typeof d.focusConfig === 'object' ? d.focusConfig : {},
       subjects: Array.isArray(d.subjects) ? d.subjects : [],
@@ -59,88 +99,194 @@ function normalizeBackupPayload(raw) {
       xpLedger: Array.isArray(d.xpLedger) ? d.xpLedger : [],
       completions: d.completions && typeof d.completions === 'object' ? d.completions : {},
       holidays: Array.isArray(d.shop?.holidays) ? d.shop.holidays : [],
-      freezes: Number(d.shop?.freezes || 0)
+      freezes: Number(d.shop?.freezes || 0),
+      restDays: {},
+      v1Meta: null
     };
   }
 
-  // Legacy StudyOS v1 shape (stored under localStorage key `studyos.v1`)
-  const sessions = Array.isArray(raw.ses)
-    ? raw.ses.filter(s => s && s.date).map((s) => ({
-        id: s.id || stableKey('s', [s.date, s.sub || 'general', s.act || 'Study', s.min || 0, s.q || s.lectureQuestions || 0, s.c || 0, s.chapterName || '', s.notes || '']),
-        date: s.date,
-        subjectId: s.sub || s.subjectId || 'general',
-        chapter: s.chapterName || s.chapter || '',
-        activity: s.act === 'lec' ? 'Lecture' : s.act === 'prac' ? 'Practice' : (s.act || s.activity || 'Study'),
-        minutes: Number(s.min ?? s.minutes) || 0,
-        questions: Number(s.q ?? s.lectureQuestions ?? s.questions) || 0,
-        correct: Number(s.c ?? s.correct) || 0,
-        lectureStartSec: s.lectureStartSec != null ? Number(s.lectureStartSec) : null,
-        lectureEndSec: s.lectureEndSec != null ? Number(s.lectureEndSec) : null,
-        notes: s.notes || ''
-      }))
+  // Unwrap StudyOS v1 backup envelope: { app: "studyos", v: 1, data: { ... } }
+  const isWrappedV1 = (raw.app === 'studyos' && Number(raw.v) === 1 && raw.data && typeof raw.data === 'object')
+    || (Number(raw.v) === 1 && raw.data && typeof raw.data === 'object');
+  const v1 = isWrappedV1 ? raw.data : raw;
+
+  const sessions = Array.isArray(v1.ses)
+    ? v1.ses.filter(s => s && s.date).map((s) => {
+        const subKey = String(s.sub || s.subjectId || 'general').toLowerCase();
+        const actLabel = mapV1Activity(s.act || s.activity);
+        const chapterLabel = s.ch || s.chapterName || s.chapter || '';
+        const qCount = Number(s.questions ?? s.q ?? s.lectureQuestions ?? 0) || 0;
+        const cCount = Number(s.correct ?? s.c ?? 0) || 0;
+        const noteText = String(s.note || s.notes || '');
+        return {
+          id: s.id || stableKey('s', [s.date, subKey, actLabel, s.min || 0, qCount, cCount, chapterLabel, noteText]),
+          date: String(s.date),
+          subjectId: subKey,
+          chapter: String(chapterLabel),
+          activity: actLabel,
+          minutes: Number(s.min ?? s.minutes) || 0,
+          questions: qCount,
+          correct: cCount,
+          lectureStartSec: s.lectureStartSec != null ? Number(s.lectureStartSec) : null,
+          lectureEndSec: s.lectureEndSec != null ? Number(s.lectureEndSec) : null,
+          notes: noteText
+        };
+      })
     : [];
 
-  const tests = Array.isArray(raw.testReports)
-    ? raw.testReports.filter(t => t && t.date).map((t) => ({
-        id: t.id || stableKey('t', [t.date, t.name || t.title || 'Test', t.subject || 'all', t.total || t.questions || 0, t.score || 0]),
-        date: t.date,
-        name: t.name || t.title || 'Imported Test',
-        subjectId: t.subject || t.subjectId || 'all',
-        totalQ: Number(t.total || t.questions || t.totalQ) || 0,
-        attempted: Number(t.attempted) || 0,
-        correct: Number(t.correct) || 0,
-        incorrect: Number(t.incorrect) || 0,
-        minutes: Number(t.minutes) || 0,
-        score: Number(t.score) || 0,
-        maxScore: Number(t.maxScore || t.max || t.total) || 100,
-        notes: t.notes || ''
-      }))
+  const tests = Array.isArray(v1.testReports)
+    ? v1.testReports.filter(t => t && t.date).map((t) => {
+        const totalQ = Number(t.total ?? t.questions ?? t.totalQ) || 0;
+        const attempted = Number(t.attempted) || 0;
+        const incorrect = Number(t.incorrect) || 0;
+        const correct = t.correct != null ? Number(t.correct) : Math.max(0, attempted - incorrect);
+        const perMark = Number(t.per) || 0;
+        const maxScore = Number(t.maxScore ?? t.max) || (perMark > 0 && totalQ > 0 ? totalQ * perMark : Math.max(totalQ, 100));
+        const minutes = t.durationSec != null
+          ? Math.max(0, Math.round(Number(t.durationSec) / 60))
+          : (Number(t.minutes) || 0);
+        const noteParts = [];
+        if (t.reportType) noteParts.push(`Type: ${t.reportType}`);
+        if (t.unanswered != null) noteParts.push(`Unanswered: ${t.unanswered}`);
+        if (t.drawingScores && typeof t.drawingScores === 'object') {
+          noteParts.push(`Drawing: ${JSON.stringify(t.drawingScores)}`);
+        }
+        if (t.notes) noteParts.push(String(t.notes));
+        return {
+          id: t.id || stableKey('t', [t.date, t.name || t.title || 'Test', t.subject || 'all', totalQ, t.score || 0]),
+          date: String(t.date),
+          name: t.name || t.title || 'Imported Test',
+          subjectId: String(t.subject || t.subjectId || 'all').toLowerCase(),
+          totalQ,
+          attempted,
+          correct,
+          incorrect,
+          minutes,
+          score: Number(t.score) || 0,
+          maxScore,
+          notes: noteParts.join(' · ')
+        };
+      })
     : [];
 
-  const xpLedger = Array.isArray(raw.led)
-    ? raw.led.filter(e => e && e.date).map((e) => ({
-        id: e.id || stableKey('xp', [e.date, e.xp || 0, e.why || e.reason || 'Imported XP']),
-        date: e.date,
-        xp: Number(e.xp) || 0,
-        reason: e.why || e.reason || 'Imported XP',
-        type: (Number(e.xp) || 0) >= 0 ? 'earn' : 'spend'
-      }))
+  const xpLedger = Array.isArray(v1.led)
+    ? v1.led.filter(e => e && (e.date || e.ts)).map((e) => {
+        const dStr = e.date ? String(e.date) : new Date(e.ts).toISOString().slice(0, 10);
+        const xpVal = Number(e.xp) || 0;
+        return {
+          id: e.id || stableKey('xp', [dStr, e.key || '', xpVal, e.why || e.reason || 'Imported XP', e.ts || '']),
+          date: dStr,
+          xp: xpVal,
+          reason: e.why || e.reason || e.key || 'Imported XP',
+          type: xpVal >= 0 ? 'earn' : 'spend'
+        };
+      })
     : [];
 
-  const milestones = Array.isArray(raw.milestones) ? [...raw.milestones] : [];
-  if (raw.examDates && typeof raw.examDates === 'object') {
-    for (const [k, date] of Object.entries(raw.examDates)) {
+  const milestones = Array.isArray(v1.milestones) ? [...v1.milestones] : [];
+  if (v1.examDates && typeof v1.examDates === 'object') {
+    for (const [k, date] of Object.entries(v1.examDates)) {
       if (!date) continue;
       const label = k === 'jee' ? 'JEE Main' : k === 'nata' ? 'NATA' : k;
-      if (!milestones.some(m => m.date === date && m.name === label)) {
-        milestones.push({ id: stableKey('ms', [label, date]), name: label, date, completed: false });
+      if (!milestones.some(m => m.date === String(date) && m.name === label)) {
+        milestones.push({ id: stableKey('ms', [label, date]), name: label, date: String(date), completed: false });
+      }
+    }
+  }
+  if (v1.examPhase?.boards?.exams && typeof v1.examPhase.boards.exams === 'object') {
+    for (const [k, exam] of Object.entries(v1.examPhase.boards.exams)) {
+      const date = exam && typeof exam === 'object' ? (exam.examDate || exam.date) : null;
+      if (!date) continue;
+      const label = V1_BOARD_EXAM_LABELS[k] || exam.name || k.replace(/_/g, ' ');
+      if (!milestones.some(m => m.date === String(date) && m.name === label)) {
+        milestones.push({ id: stableKey('ms', [label, date]), name: label, date: String(date), completed: false });
       }
     }
   }
 
-  const subjects = Array.isArray(raw.subjects) ? raw.subjects : [];
-  const chapters = normalizeLegacyChapters(raw.chapters);
-  const mistakes = Array.isArray(raw.mistakes) ? raw.mistakes : [];
-  const habits = Array.isArray(raw.habits) ? raw.habits : [];
-  const holidays = Array.isArray(raw.holidays)
-    ? raw.holidays
-    : Array.isArray(raw.shop?.holidays) ? raw.shop.holidays : [];
-  const freezes = Number(raw.freezes ?? raw.shop?.freezes ?? 0) || 0;
-  const focusConfig = raw.focusConfig && typeof raw.focusConfig === 'object' ? raw.focusConfig : {};
-  const completions = raw.completions && typeof raw.completions === 'object' ? raw.completions : {};
+  // Parse v1 daily task completion records (`data.rec`) into subject completions
+  const completions = v1.completions && typeof v1.completions === 'object' ? { ...v1.completions } : {};
+  if (v1.rec && typeof v1.rec === 'object') {
+    for (const [date, dayRec] of Object.entries(v1.rec)) {
+      if (!dayRec || typeof dayRec !== 'object') continue;
+      completions[date] = completions[date] || {};
+      for (const subKey of Object.keys(V1_SUBJECT_MAP)) {
+        const val = dayRec[subKey];
+        if (val === true || (val && typeof val === 'object' && (val.done || val.completed))) {
+          completions[date][subKey] = true;
+        }
+      }
+    }
+  }
+
+  // Collect all subject slugs referenced in v1 data so they can be ensured in the workspace
+  const subjectSlugs = new Set();
+  const baseSubjects = Array.isArray(v1.subjects) ? [...v1.subjects] : [];
+  for (const s of baseSubjects) subjectSlugs.add(slugify(s.id || s.name));
+  for (const s of sessions) if (V1_SUBJECT_MAP[s.subjectId]) subjectSlugs.add(s.subjectId);
+  const chapters = normalizeLegacyChapters(v1.chapters);
+  for (const ch of chapters) if (V1_SUBJECT_MAP[ch.subjectId]) subjectSlugs.add(ch.subjectId);
+  for (const [slug, meta] of Object.entries(V1_SUBJECT_MAP)) {
+    if (subjectSlugs.has(slug) && !baseSubjects.some(b => slugify(b.id || b.name) === slug)) {
+      baseSubjects.push({ id: slug, name: meta.name, color: meta.color, dailyMinutes: 60, dailyQuestions: 15 });
+    }
+  }
+
+  // Rest days -> holidays list + preserved raw map
+  const restDays = v1.restDays && typeof v1.restDays === 'object' ? v1.restDays : {};
+  const holidaySet = new Set(
+    Array.isArray(v1.holidays)
+      ? v1.holidays.map(String)
+      : Array.isArray(v1.shop?.holidays) ? v1.shop.holidays.map(String) : []
+  );
+  for (const [date, rd] of Object.entries(restDays)) {
+    if (rd && (rd === true || rd.enabled)) holidaySet.add(String(date));
+  }
+  const holidays = Array.from(holidaySet);
+
+  // Pomodoro settings (`data.pomo`: { f, s, l, n })
+  const pomo = v1.pomo && typeof v1.pomo === 'object' ? v1.pomo : null;
+  const focusConfig = v1.focusConfig && typeof v1.focusConfig === 'object'
+    ? { ...v1.focusConfig }
+    : (pomo ? {
+        focusMin: Math.max(1, Number(pomo.f) || 50),
+        breakMin: Math.max(0, Number(pomo.s) || 10),
+        rounds: Math.max(1, Math.min(12, Number(pomo.n) || 3))
+      } : {});
+
+  const mistakes = Array.isArray(v1.mistakes) ? v1.mistakes : [];
+  const habits = Array.isArray(v1.habits) ? v1.habits : [];
+  const freezes = Number(v1.freezes ?? v1.shop?.freezes ?? (Array.isArray(v1.store?.log) ? v1.store.log.length : 0)) || 0;
+  const xpPerLevel = Math.max(50, Number(v1.cfg?.lvlXP || 500) || 500);
+
+  // Extra v1 metadata preserved cleanly inside StudentSettings.scheduleJson
+  const v1Meta = {
+    importedAt: new Date().toISOString(),
+    sourceApp: raw.app || 'studyos',
+    sourceVersion: 1,
+    goals: v1.goals && typeof v1.goals === 'object' ? v1.goals : undefined,
+    pomo: pomo || undefined,
+    msStreak: v1.msStreak !== undefined ? v1.msStreak : undefined,
+    streakRestore: v1.streakRestore !== undefined ? v1.streakRestore : undefined,
+    storeLog: Array.isArray(v1.store?.log) ? v1.store.log : undefined,
+    frenchSessions: Array.isArray(v1.frenchSessions) ? v1.frenchSessions : undefined,
+    theme: v1.theme !== undefined ? v1.theme : undefined,
+    legacyRec: v1.rec && typeof v1.rec === 'object' ? v1.rec : undefined
+  };
 
   return {
     sourceVersion: 1,
-    name: raw.name || 'Imported StudyOS v1',
-    trackId: raw.trackId || 'jee_barch',
-    trackName: raw.trackName || 'JEE Paper 2A & NATA',
-    targetYear: raw.targetYear || '2027',
-    markCorrect: Number(raw.marking?.correct ?? 4),
-    markIncorrect: Number(raw.marking?.incorrect ?? -1),
-    dailyGoalHours: Number(raw.dailyGoalHours || 6),
-    gamificationEnabled: raw.gamification !== false,
+    name: v1.name || raw.name || 'Imported StudyOS v1',
+    trackId: v1.trackId || 'jee_barch',
+    trackName: v1.trackName || 'JEE Paper 2A & NATA',
+    targetYear: v1.targetYear || '2027',
+    markCorrect: Number(v1.marking?.correct ?? 4),
+    markIncorrect: Number(v1.marking?.incorrect ?? -1),
+    dailyGoalHours: Number(v1.dailyGoalHours || 6),
+    xpPerLevel,
+    gamificationEnabled: v1.gamification !== false,
     focusConfig,
-    subjects,
+    subjects: baseSubjects,
     chapters,
     sessions,
     tests,
@@ -150,7 +296,9 @@ function normalizeBackupPayload(raw) {
     xpLedger,
     completions,
     holidays,
-    freezes
+    freezes,
+    restDays,
+    v1Meta
   };
 }
 
@@ -362,6 +510,7 @@ async function executeImport(prisma, { workspaceId, backup, timezone = 'Asia/Kol
           name: String(ch.name || 'Chapter'),
           status: ch.status || 'In Progress',
           confidence: Math.min(5, Math.max(1, Number(ch.confidence) || 3)),
+          lectureTotalMin: Math.max(0, Math.round(Number(ch.lectureTotalMin) || 0)),
           lastVideoTimestampSec: Math.max(0, Number(ch.lastVideoTimestampSec) || 0),
           notes: String(ch.notes || ''),
           resourceUrl: String(ch.url || '')
@@ -526,6 +675,25 @@ async function executeImport(prisma, { workspaceId, backup, timezone = 'Asia/Kol
       }
     }
 
+    if (tx.studentSettings?.upsert && (norm.v1Meta || Object.keys(norm.restDays || {}).length)) {
+      const existingSettings = tx.studentSettings.findUnique
+        ? await tx.studentSettings.findUnique({ where: { workspaceId } }).catch(() => null)
+        : null;
+      const mergedRest = {
+        ...(existingSettings?.restDaysJson && typeof existingSettings.restDaysJson === 'object' ? existingSettings.restDaysJson : {}),
+        ...(norm.restDays || {})
+      };
+      const mergedSched = {
+        ...(existingSettings?.scheduleJson && typeof existingSettings.scheduleJson === 'object' ? existingSettings.scheduleJson : {}),
+        ...(norm.v1Meta ? { v1Meta: norm.v1Meta } : {})
+      };
+      await tx.studentSettings.upsert({
+        where: { workspaceId },
+        update: { restDaysJson: mergedRest, scheduleJson: mergedSched },
+        create: { workspaceId, restDaysJson: mergedRest, scheduleJson: mergedSched }
+      }).catch(() => {});
+    }
+
     if (applySettings && tx.studentWorkspace?.update) {
       await tx.studentWorkspace.update({
         where: { id: workspaceId },
@@ -567,9 +735,18 @@ async function executeImport(prisma, { workspaceId, backup, timezone = 'Asia/Kol
     after.counts.sessions === expectedSessions &&
     after.counts.tests === expectedTests &&
     after.xpBalance === expectedXpBalance;
+  const xpPerLevel = Math.max(50, Number(norm.xpPerLevel || 500) || 500);
+  const level = Math.max(1, Math.floor(Math.max(0, after.xpBalance) / xpPerLevel) + 1);
 
   return {
     ...summary,
+    sessionsImported: summary.sessions,
+    chaptersImported: summary.chapters,
+    testReportsImported: summary.tests,
+    milestonesImported: summary.milestones,
+    xpDelta: insertedXpNet,
+    totalXp: after.xpBalance,
+    level,
     verification: {
       verified,
       before: { counts: before.counts, xpBalance: before.xpBalance, lifetimeXp: before.lifetimeXp },

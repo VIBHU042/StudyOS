@@ -558,6 +558,39 @@
     });
   }
 
+  function openEditMilestoneModal(id) {
+    const ms = (state.data.milestones || []).find(m => m.id === id);
+    if (!ms) return;
+    openModal(
+      'Edit Exam Milestone',
+      `<form id="edit-ms-form" class="form-grid">
+        <div class="field full">
+          <label for="ems-name">Milestone / Exam name</label>
+          <input id="ems-name" name="name" class="input" value="${esc(ms.name)}" required>
+        </div>
+        <div class="field full">
+          <label for="ems-date">Exam date</label>
+          <input id="ems-date" name="date" type="date" class="input" value="${esc(ms.date)}" required>
+        </div>
+      </form>`,
+      `<button class="btn" data-action="close-modal">Cancel</button>
+       <button class="btn btn-primary" type="submit" form="edit-ms-form">Save Changes</button>`
+    );
+    document.getElementById('edit-ms-form').addEventListener('submit', e => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const name = String(fd.get('name') || '').trim();
+      const date = String(fd.get('date') || '').trim();
+      if (!name || !date) return;
+      ms.name = name;
+      ms.date = date;
+      persist();
+      closeModal();
+      render();
+      toast('Milestone updated');
+    });
+  }
+
   function openAddStudentModal() {
     let selectedTrack = 'jee_main_adv';
     const tracks = T.list();
@@ -992,6 +1025,7 @@
       toast('Student workspace removed');
       return;
     }
+    if (act === 'edit-milestone') return openEditMilestoneModal(target.dataset.id);
     if (act === 'toggle-milestone') {
       const ms = state.data.milestones.find(m => m.id === target.dataset.id);
       if (ms) { ms.completed = !ms.completed; persist(); render(); toast(ms.completed ? 'Milestone marked complete' : 'Milestone reopened'); }

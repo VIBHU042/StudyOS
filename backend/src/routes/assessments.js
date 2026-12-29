@@ -5,7 +5,7 @@ const { requireAuth, requireWorkspace } = require('../middleware/auth');
 const { validateBody, asyncHandler } = require('../middleware/validate');
 const { purchaseStoreItem, getXpSummary, computeStreak } = require('../services/gamificationService');
 const { toLocalYMD } = require('../utils/dates');
-const { notFound } = require('../utils/errors');
+const { notFound, badRequest } = require('../utils/errors');
 
 const router = express.Router({ mergeParams: true });
 router.use(requireAuth, requireWorkspace);
@@ -190,11 +190,18 @@ router.get('/milestones', asyncHandler(async (req, res) => {
 }));
 
 router.post('/milestones', asyncHandler(async (req, res) => {
+  const name = String(req.body.name || '').trim();
+  const targetDate = String(req.body.targetDate || req.body.date || '').trim();
+  if (!name) throw badRequest('Milestone name is required.');
+  if (!targetDate) throw badRequest('Milestone target date is required.');
   const milestone = await getPrisma().milestone.create({
     data: {
       workspaceId: req.workspace.id,
-      name: String(req.body.name || 'Exam').trim(),
-      targetDate: String(req.body.targetDate)
+      name: name.slice(0, 120),
+      targetDate,
+      phaseOrder: Number.isFinite(Number(req.body.phaseOrder)) ? Number(req.body.phaseOrder) : 0,
+      completed: Boolean(req.body.completed),
+      completedAt: req.body.completed ? new Date() : null
     }
   });
   res.status(201).json({ milestone });
@@ -204,12 +211,37 @@ router.patch('/milestones/:milestoneId', asyncHandler(async (req, res) => {
   const prisma = getPrisma();
   const ms = await prisma.milestone.findFirst({ where: { id: req.params.milestoneId, workspaceId: req.workspace.id } });
   if (!ms) throw notFound('Milestone not found');
-  const completed = typeof req.body.completed === 'boolean' ? req.body.completed : ms.completed;
+  const data = {};
+  if (req.body.name !== undefined) {
+    const trimmed = String(req.body.name || '').trim();
+    if (!trimmed) throw badRequest('Milestone name cannot be empty.');
+    data.name = trimmed.slice(0, 120);
+  }
+  if (req.body.targetDate !== undefined || req.body.date !== undefined) {
+    const td = String(req.body.targetDate ?? req.body.date ?? '').trim();
+    if (!td) throw badRequest('Milestone target date cannot be empty.');
+    data.targetDate = td;
+  }
+  if (typeof req.body.completed === 'boolean') {
+    data.completed = req.body.completed;
+    data.completedAt = req.body.completed ? new Date() : null;
+  }
+  if (req.body.phaseOrder !== undefined && Number.isFinite(Number(req.body.phaseOrder))) {
+    data.phaseOrder = Number(req.body.phaseOrder);
+  }
   const updated = await prisma.milestone.update({
     where: { id: ms.id },
-    data: { completed, completedAt: completed ? new Date() : null }
+    data
   });
   res.json({ milestone: updated });
+}));
+
+router.delete('/milestones/:milestoneId', asyncHandler(async (req, res) => {
+  const prisma = getPrisma();
+  const ms = await prisma.milestone.findFirst({ where: { id: req.params.milestoneId, workspaceId: req.workspace.id } });
+  if (!ms) throw notFound('Milestone not found');
+  await prisma.milestone.delete({ where: { id: ms.id } });
+  res.json({ ok: true, id: ms.id });
 }));
 
 // XP Ledger & Store (authoritative server-side)

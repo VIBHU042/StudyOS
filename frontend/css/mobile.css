@@ -41,6 +41,37 @@ body.focus-fullscreen .mobile-bottom-nav {
   .participant-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+  /* Native list-to-thread Conversations UX on Tablet & Mobile */
+  .dm-shell {
+    grid-template-columns: 1fr;
+    height: auto;
+    min-height: calc(100dvh - 180px);
+  }
+  .dm-sidebar {
+    border-right: none;
+  }
+  .dm-thread-pane {
+    display: none;
+  }
+  .dm-shell.thread-open .dm-sidebar {
+    display: none;
+  }
+  .dm-shell.thread-open .dm-thread-pane {
+    display: flex;
+    min-height: calc(100dvh - 180px);
+  }
+  .dm-back-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .dm-thread-header {
+    position: sticky;
+    top: 0;
+    z-index: 6;
+  }
 }
 
 /* Native Android Phone Experience (<= 768px) */
@@ -154,6 +185,53 @@ body.focus-fullscreen .mobile-bottom-nav {
   .chat-input-bar {
     gap: 6px;
     padding: 8px;
+  }
+
+  .dm-shell.thread-open {
+    border-radius: 16px;
+    min-height: calc(100dvh - 165px - env(safe-area-inset-bottom));
+  }
+
+  .dm-shell.thread-open .dm-thread-pane {
+    min-height: calc(100dvh - 165px - env(safe-area-inset-bottom));
+    max-height: calc(100dvh - 160px - env(safe-area-inset-bottom));
+  }
+
+  .dm-thread-header {
+    top: calc(56px + env(safe-area-inset-top));
+    padding: 8px 10px;
+  }
+
+  .dm-chat-feed {
+    padding: 12px 10px;
+  }
+
+  .dm-composer {
+    position: sticky;
+    bottom: 0;
+    z-index: 6;
+    padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
+    background: var(--surface);
+  }
+
+  .dm-composer-input {
+    font-size: 16px;
+    min-height: 44px;
+  }
+
+  .dm-sticker-btn {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0;
+  }
+
+  .dm-send-btn {
+    min-height: 44px;
+    padding: 0 14px;
+  }
+
+  .chat-bubble {
+    max-width: 88%;
   }
 
   /* Bottom-sheet keyboard-safe modals */

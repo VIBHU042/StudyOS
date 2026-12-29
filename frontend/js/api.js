@@ -93,6 +93,7 @@ window.StudyAPI = (function () {
     milestones: (wid) => request(`/workspaces/${wid}/milestones`),
     createMilestone: (wid, body) => request(`/workspaces/${wid}/milestones`, { method: 'POST', body }),
     updateMilestone: (wid, mid, body) => request(`/workspaces/${wid}/milestones/${mid}`, { method: 'PATCH', body }),
+    deleteMilestone: (wid, mid) => request(`/workspaces/${wid}/milestones/${mid}`, { method: 'DELETE' }),
     xp: (wid) => request(`/workspaces/${wid}/xp`),
     purchaseXp: (wid, body) => request(`/workspaces/${wid}/xp/purchase`, { method: 'POST', body }),
 

@@ -331,14 +331,25 @@ window.StudyCloudSync = (function () {
       }
     }
 
-    // 10. Milestones
+    // 10. Milestones (full CRUD: create, edit name/date/completed, delete)
     const prevMs = new Map((prev.milestones || []).map(ms => [ms.id, ms]));
+    const nextMsIds = new Set();
     for (const ms of (next.milestones || [])) {
+      nextMsIds.add(ms.id);
       const old = prevMs.get(ms.id);
       if (!old) {
-        await api.createMilestone(wid, { name: ms.name, targetDate: ms.date });
-      } else if (old.completed !== ms.completed) {
-        await api.updateMilestone(wid, ms.id, { completed: Boolean(ms.completed) });
+        await api.createMilestone(wid, { name: ms.name, targetDate: ms.date, completed: Boolean(ms.completed) });
+      } else if (old.completed !== ms.completed || old.name !== ms.name || old.date !== ms.date) {
+        await api.updateMilestone(wid, ms.id, {
+          name: ms.name,
+          targetDate: ms.date,
+          completed: Boolean(ms.completed)
+        });
+      }
+    }
+    for (const old of (prev.milestones || [])) {
+      if (old.id && !nextMsIds.has(old.id)) {
+        await api.deleteMilestone(wid, old.id).catch(() => {});
       }
     }
 

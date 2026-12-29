@@ -5,6 +5,7 @@ const { EXAM_TRACKS } = require('../utils/tracks');
 const { requireAuth, requireWorkspace } = require('../middleware/auth');
 const { validateBody, asyncHandler } = require('../middleware/validate');
 const { createWorkspaceFromTrack } = require('../services/workspaceService');
+const { previewImport, executeImport } = require('../services/migrationService');
 const { badRequest } = require('../utils/errors');
 
 const router = express.Router();
@@ -117,6 +118,40 @@ router.put('/workspaces/:workspaceId/focus-settings', requireWorkspace, validate
     create: { workspaceId: req.workspace.id, ...req.body }
   });
   res.json({ focusSettings });
+}));
+
+// Convenience endpoints: POST /api/backup/preview & POST /api/backup/import
+// Resolves workspaceId from body or defaults to the authenticated user's primary workspace.
+async function resolveUserWorkspace(prisma, userId, requestedId) {
+  if (requestedId) {
+    const ws = await prisma.studentWorkspace.findFirst({ where: { id: requestedId, userId } });
+    if (!ws) throw badRequest('Workspace not found or not owned by your account.');
+    return ws;
+  }
+  const ws = await prisma.studentWorkspace.findFirst({ where: { userId }, orderBy: { createdAt: 'asc' } });
+  if (!ws) throw badRequest('No student workspace found for your account.');
+  return ws;
+}
+
+router.post('/backup/preview', requireAuth, asyncHandler(async (req, res) => {
+  const prisma = getPrisma();
+  const ws = await resolveUserWorkspace(prisma, req.user.id, req.body?.workspaceId);
+  const backup = req.body?.backup !== undefined ? req.body.backup : req.body;
+  const preview = await previewImport(prisma, { workspaceId: ws.id, backup });
+  res.json({ preview, workspaceId: ws.id });
+}));
+
+router.post('/backup/import', requireAuth, asyncHandler(async (req, res) => {
+  const prisma = getPrisma();
+  const ws = await resolveUserWorkspace(prisma, req.user.id, req.body?.workspaceId);
+  const backup = req.body?.backup !== undefined ? req.body.backup : req.body;
+  const summary = await executeImport(prisma, {
+    workspaceId: ws.id,
+    backup,
+    timezone: req.user.timezone || 'Asia/Kolkata',
+    applySettings: Boolean(req.body?.applySettings)
+  });
+  res.json({ summary, workspaceId: ws.id });
 }));
 
 module.exports = router;

@@ -14,6 +14,7 @@
     replyTo: null,
     editingMsgId: null,
     convId: null,
+    mobileConvOpen: false,
     conversations: [],
     convMessages: [],
     friendsData: { friends: [], incoming: [], outgoing: [], blocked: [] },
@@ -413,7 +414,7 @@ npm run dev</pre>
           </div>
           ${m.replyToId ? `<div style="font-size:11px;color:var(--text-muted);border-left:2px solid var(--accent);padding-left:6px;margin-bottom:4px">Replying to message</div>` : ''}
           ${m.sticker ? `<div class="sticker-msg" title="${esc(m.sticker.label)}">${safeSvg(m.sticker.svgContent)}</div>` : ''}
-          ${m.body ? `<div style="white-space:pre-wrap;word-break:break-word">${esc(m.body)}</div>` : ''}
+          ${m.body ? `<div class="chat-msg-text" style="white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word">${esc(m.body)}</div>` : ''}
           <div class="row-wrap" style="gap:4px;margin-top:6px;align-items:center">
             ${rxHtml}
             <button type="button" class="btn btn-ghost btn-sm" style="padding:1px 5px;font-size:11px" data-social="react-msg" data-id="${esc(m.id)}" data-emoji="🔥" title="React 🔥">🔥</button>
@@ -1109,8 +1110,13 @@ npm run dev</pre>
       const [cr, fr] = await Promise.all([api.conversations(), api.friends().catch(() => ({ friends: [] }))]);
       S.conversations = cr.conversations || [];
       S.friendsData = fr;
-      if (selectConvId) S.convId = selectConvId;
-      else if (!S.convId && S.conversations[0]) S.convId = S.conversations[0].id;
+      if (selectConvId) {
+        S.convId = selectConvId;
+        S.mobileConvOpen = true;
+      } else {
+        S.mobileConvOpen = false;
+        if (!S.convId && S.conversations[0]) S.convId = S.conversations[0].id;
+      }
       if (S.convId) {
         const mr = await api.conversationMessages(S.convId);
         S.convMessages = mr.messages || [];
@@ -1122,61 +1128,153 @@ npm run dev</pre>
     }
   }
 
+  function convOtherUser(c) {
+    if (!c || c.type === 'group') return null;
+    const meId = sess()?.getUser()?.id;
+    return (c.members || []).find(m => m.userId !== meId)?.user || null;
+  }
+
   function convTitle(c) {
     if (c.type === 'group') return c.name || 'Study Group';
-    const meId = sess()?.getUser()?.id;
-    const other = (c.members || []).find(m => m.userId !== meId)?.user;
+    const other = convOtherUser(c);
     return other?.profile?.displayName || other?.name || 'Direct Chat';
   }
 
-  function renderConvChatFeed() {
+  function convSubtitle(c) {
+    const lastMsg = c.lastMessage || (Array.isArray(c.messages) && c.messages[0]) || null;
+    if (lastMsg?.body) return String(lastMsg.body).replace(/\s+/g, ' ').trim();
+    if (lastMsg?.sticker || lastMsg?.stickerId) return 'Sent a sticker';
+    if (c.type === 'group') {
+      const count = (c.members || []).length;
+      return count > 0 ? `${count} members` : 'Study group';
+    }
+    const other = convOtherUser(c);
+    return other?.username ? `@${other.username}` : 'Direct chat';
+  }
+
+  function convLastTime(c) {
+    const lastMsg = c.lastMessage || (Array.isArray(c.messages) && c.messages[0]) || null;
+    const ts = lastMsg?.createdAt || c.updatedAt;
+    return ts ? fmtTime(ts) : '';
+  }
+
+  function convIsOnline(c) {
+    if (c.type === 'group') return false;
+    const other = convOtherUser(c);
+    return Boolean(other?.isOnline || other?.online || other?.presence?.online);
+  }
+
+  function renderConvChatFeed(smooth = false) {
     const feed = document.getElementById('social-conv-chat-feed');
     if (!feed) return;
     feed.innerHTML = S.convMessages.length === 0
-      ? `<div style="text-align:center;color:var(--text-muted);font-size:12.5px;padding:24px 0">No messages yet. Start chatting!</div>`
+      ? `<div class="dm-empty-state">
+          <div class="dm-empty-icon">💬</div>
+          <strong>No messages yet</strong>
+          <span>Send a message or sticker to start studying together.</span>
+        </div>`
       : S.convMessages.map(m => renderMessageBubble(m, { isRoom: false })).join('');
-    feed.scrollTop = feed.scrollHeight;
+    if (smooth && typeof feed.scrollTo === 'function') {
+      feed.scrollTo({ top: feed.scrollHeight, behavior: 'smooth' });
+    } else {
+      feed.scrollTop = feed.scrollHeight;
+    }
   }
 
   function renderMessagesScreen() {
     const active = S.conversations.find(c => c.id === S.convId);
-    renderMain(`
-      <div class="room-layout" style="grid-template-columns:280px minmax(0,1fr)">
-        <div class="card" style="padding:12px">
-          <div class="between" style="margin-bottom:10px">
-            <strong style="font-size:13.5px">Conversations</strong>
-            <button class="btn btn-sm btn-primary" data-social="open-create-group">+ Group</button>
-          </div>
-          <div class="stack" style="gap:6px">
-            ${S.conversations.length === 0 ? `<div style="font-size:12.5px;color:var(--text-muted)">No conversations yet. Open a friend's card to message them!</div>` : S.conversations.map(c => `
-              <button type="button" class="btn ${c.id === S.convId ? 'btn-primary' : ''}" style="justify-content:space-between;text-align:left" data-social="select-conv" data-id="${esc(c.id)}">
-                <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(convTitle(c))}</span>
-                <span style="font-size:10px;opacity:0.8">${esc(c.type)}</span>
-              </button>`).join('')}
-          </div>
-        </div>
+    const activeOnline = active ? convIsOnline(active) : false;
+    const activeTitle = active ? convTitle(active) : 'Select a conversation';
+    const activeMeta = active
+      ? (active.type === 'group'
+          ? `${(active.members || []).length || 1} members`
+          : (activeOnline ? 'Online' : (convOtherUser(active)?.username ? `@${convOtherUser(active).username}` : 'Direct chat')))
+      : '';
 
-        <div class="chat-box">
-          <div class="between" style="padding:10px 12px;border-bottom:1px solid var(--border)">
-            <strong style="font-size:13.5px">${active ? esc(convTitle(active)) : 'Select a conversation'}</strong>
+    renderMain(`
+      <div class="dm-shell ${S.mobileConvOpen && active ? 'thread-open' : ''}">
+        <aside class="dm-sidebar" aria-label="Conversations">
+          <div class="dm-sidebar-head">
+            <div>
+              <strong>Conversations</strong>
+              <span class="dm-count">${S.conversations.length}</span>
+            </div>
+            <button type="button" class="btn btn-sm btn-primary" data-social="open-create-group">+ Group</button>
           </div>
-          <div class="chat-feed" id="social-conv-chat-feed"></div>
-          <div id="social-typing-ind" style="font-size:11.5px;color:var(--text-muted);padding:0 12px;min-height:16px">${esc(S.typingText)}</div>
+          <div class="dm-conv-list">
+            ${S.conversations.length === 0
+              ? `<div class="dm-empty-state compact">
+                  <div class="dm-empty-icon">👋</div>
+                  <strong>No conversations yet</strong>
+                  <span>Open a friend's card in Friends to start a DM, or create a group chat.</span>
+                </div>`
+              : S.conversations.map(c => {
+                  const title = convTitle(c);
+                  const online = convIsOnline(c);
+                  const unread = Number(c.unreadCount || 0);
+                  const timeLabel = convLastTime(c);
+                  const isActive = c.id === S.convId;
+                  return `
+                    <button type="button" class="dm-conv-item ${isActive ? 'active' : ''}" data-social="select-conv" data-id="${esc(c.id)}">
+                      <span class="dm-avatar-wrap">
+                        <span class="avatar dm-avatar">${esc(initials(title))}</span>
+                        ${c.type !== 'group' ? `<span class="presence-dot dm-dot ${online ? 'online' : ''}"></span>` : ''}
+                      </span>
+                      <span class="dm-conv-body">
+                        <span class="dm-conv-top">
+                          <span class="dm-conv-name">${esc(title)}</span>
+                          ${timeLabel ? `<span class="dm-conv-time">${esc(timeLabel)}</span>` : ''}
+                        </span>
+                        <span class="dm-conv-bottom">
+                          <span class="dm-conv-preview">${esc(convSubtitle(c))}</span>
+                          ${unread > 0 ? `<span class="dm-unread-badge">${unread > 99 ? '99+' : unread}</span>` : ''}
+                        </span>
+                      </span>
+                    </button>`;
+                }).join('')}
+          </div>
+        </aside>
+
+        <section class="dm-thread-pane" aria-label="Chat thread">
+          <div class="dm-thread-header">
+            <button type="button" class="btn btn-ghost btn-icon dm-back-btn" data-social="conv-back" aria-label="Back to conversations">←</button>
+            ${active ? `
+              <span class="dm-avatar-wrap">
+                <span class="avatar dm-avatar sm">${esc(initials(activeTitle))}</span>
+                ${active.type !== 'group' ? `<span class="presence-dot dm-dot ${activeOnline ? 'online' : ''}"></span>` : ''}
+              </span>
+              <div class="dm-thread-title-group">
+                <strong>${esc(activeTitle)}</strong>
+                <span class="dm-thread-status ${activeOnline ? 'online' : ''}">${esc(activeMeta)}</span>
+              </div>
+            ` : `
+              <div class="dm-thread-title-group">
+                <strong>Messages</strong>
+                <span class="dm-thread-status">Choose a conversation to chat</span>
+              </div>
+            `}
+          </div>
+
+          <div class="chat-feed dm-chat-feed" id="social-conv-chat-feed"></div>
+          <div id="social-typing-ind" class="dm-typing">${esc(S.typingText)}</div>
           <div id="social-conv-sticker-host">${S.stickerTarget === 'conv' ? renderStickerPickerHtml() : ''}</div>
+
           ${active ? `
-            <form class="chat-input-bar" id="social-conv-chat-form">
-              <button type="button" class="btn btn-sm" data-social="toggle-sticker" data-target="conv">Stickers</button>
-              <input class="input" name="body" placeholder="Type a message…" autocomplete="off" style="flex:1">
-              <button type="submit" class="btn btn-primary btn-sm">Send</button>
-            </form>` : ''}
-        </div>
+            <form class="chat-input-bar dm-composer" id="social-conv-chat-form">
+              <button type="button" class="btn btn-sm dm-sticker-btn" data-social="toggle-sticker" data-target="conv" title="Stickers" aria-label="Stickers">😊</button>
+              <input class="input dm-composer-input" name="body" placeholder="Type a message…" autocomplete="off" enterkeyhint="send">
+              <button type="submit" class="btn btn-primary btn-sm dm-send-btn">Send</button>
+            </form>` : `
+            <div class="dm-no-active-footer">Select a conversation on the left to start messaging.</div>`}
+        </section>
       </div>`);
 
-    renderConvChatFeed();
+    renderConvChatFeed(false);
 
     document.getElementById('social-conv-chat-form')?.addEventListener('submit', async (e) => {
       e.preventDefault();
-      const body = String(new FormData(e.target).get('body') || '').trim();
+      const input = e.target.querySelector('input[name="body"]');
+      const body = String(input?.value || '').trim();
       if (!body || !S.convId) return;
       try {
         const res = await api.sendMessage({ conversationId: S.convId, body });
@@ -1184,7 +1282,8 @@ npm run dev</pre>
           S.convMessages.push(res.message);
         }
         e.target.reset();
-        renderConvChatFeed();
+        renderConvChatFeed(true);
+        input?.focus();
       } catch (err) {
         toast(err.message, true);
       }
@@ -1690,6 +1789,11 @@ npm run dev</pre>
 
     // Conversations
     if (act === 'select-conv') return loadMessages(el.dataset.id);
+    if (act === 'conv-back') {
+      S.mobileConvOpen = false;
+      renderMessagesScreen();
+      return;
+    }
     if (act === 'open-create-group') {
       const friends = S.friendsData?.friends || [];
       openSocialModal(
