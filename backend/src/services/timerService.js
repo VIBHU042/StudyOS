@@ -50,7 +50,7 @@ async function getActiveTimer(prisma, workspaceId) {
   return serializeTimer(timer);
 }
 
-async function startTimer(prisma, { workspaceId, clientId, tabId, mode, targetSec, totalRounds, subjectId, goalNote }) {
+async function startTimer(prisma, { workspaceId, clientId, tabId, roomId, mode, targetSec, totalRounds, subjectId, goalNote }) {
   return prisma.$transaction(async (tx) => {
     // Idempotency by clientId
     const byClient = await tx.timerSession.findUnique({
@@ -75,6 +75,7 @@ async function startTimer(prisma, { workspaceId, clientId, tabId, mode, targetSe
         workspaceId,
         clientId,
         tabId: tabId || null,
+        roomId: roomId || null,
         subjectId: subjectId || null,
         mode: mode || 'pomodoro',
         phase: 'focus',

@@ -11,6 +11,7 @@ router.use(requireAuth, requireWorkspace);
 const startSchema = z.object({
   clientId: z.string().min(1).max(100),
   tabId: z.string().max(100).optional(),
+  roomId: z.string().max(100).nullable().optional(),
   mode: z.enum(['stopwatch', 'countdown', 'pomodoro']).default('pomodoro'),
   targetSec: z.number().int().min(60).max(43200).optional(),
   totalRounds: z.number().int().min(1).max(12).optional(),
@@ -34,6 +35,11 @@ const saveLapSchema = z.object({
   notes: z.string().max(2000).optional()
 });
 
+function emitOwnerTimerEvent(req, event, payload) {
+  const io = req.app.get('io');
+  if (io) io.to(`user:${req.user.id}`).emit(event, payload);
+}
+
 router.get('/timer/active', asyncHandler(async (req, res) => {
   const timer = await timerService.getActiveTimer(getPrisma(), req.workspace.id);
   res.json({ timer });
@@ -44,11 +50,13 @@ router.post('/timer/start', validateBody(startSchema), asyncHandler(async (req, 
     workspaceId: req.workspace.id,
     ...req.body
   });
+  emitOwnerTimerEvent(req, 'timer:self_sync', { timer: result.timer, serverNow: new Date().toISOString() });
   res.status(result.existing ? 200 : 201).json(result);
 }));
 
 router.post('/timer/:timerId/pause', asyncHandler(async (req, res) => {
   const timer = await timerService.pauseTimer(getPrisma(), { workspaceId: req.workspace.id, timerId: req.params.timerId });
+  emitOwnerTimerEvent(req, 'timer:self_sync', { timer, serverNow: new Date().toISOString() });
   res.json({ timer });
 }));
 
@@ -58,6 +66,7 @@ router.post('/timer/:timerId/resume', asyncHandler(async (req, res) => {
     timerId: req.params.timerId,
     tabId: req.body?.tabId
   });
+  emitOwnerTimerEvent(req, 'timer:self_sync', { timer, serverNow: new Date().toISOString() });
   res.json({ timer });
 }));
 
@@ -106,6 +115,14 @@ router.post('/timer/laps/:lapId/save', validateBody(saveLapSchema), asyncHandler
     payload: req.body,
     timezone: req.user.timezone
   });
+  // Emit only to the owner's personal channel so private routine/XP never leaks into study rooms
+  emitOwnerTimerEvent(req, 'timer:lap_saved', {
+    workspaceId: req.workspace.id,
+    lapId: result.lap?.id,
+    sessionId: result.session?.id,
+    xpAwarded: result.xpAwarded || 0,
+    deduplicated: Boolean(result.deduplicated)
+  });
   res.json(result);
 }));
 
@@ -126,6 +143,7 @@ router.post('/timer/:timerId/finish', asyncHandler(async (req, res) => {
     discard: Boolean(req.body?.discard),
     timezone: req.user.timezone
   });
+  emitOwnerTimerEvent(req, 'timer:self_sync', { timer: result.timer, serverNow: new Date().toISOString() });
   res.json(result);
 }));
 

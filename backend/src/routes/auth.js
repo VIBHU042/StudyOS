@@ -60,15 +60,43 @@ router.post('/register', authLimiter, validateBody(registerSchema), asyncHandler
   const existing = await prisma.user.findUnique({ where: { email } });
   if (existing) throw conflict('An account with this email already exists.');
 
+  const { generateStudyOsId } = require('../utils/id');
+  const isAdmin = env.adminEmails.includes(email);
+
   const user = await prisma.user.create({
     data: {
       name: req.body.name.trim(),
       email,
       passwordHash: hashPassword(req.body.password),
-      timezone: req.body.timezone || 'Asia/Kolkata'
+      timezone: req.body.timezone || 'Asia/Kolkata',
+      role: isAdmin ? 'admin' : 'user',
+      studyOsId: generateStudyOsId(),
+      onboarded: false
     },
-    select: { id: true, name: true, email: true, timezone: true, createdAt: true }
+    select: { id: true, name: true, email: true, timezone: true, role: true, studyOsId: true, username: true, onboarded: true, createdAt: true }
   });
+
+  await Promise.all([
+    prisma.userProfile.create({
+      data: { userId: user.id, displayName: user.name, examTrackIds: req.body.trackId ? [req.body.trackId] : [] }
+    }).catch(() => {}),
+    prisma.privacySettings.create({
+      data: {
+        userId: user.id,
+        profileVisibility: 'friends',
+        showStudyHours: true,
+        showDailyGoals: true,
+        showSubjectBreakdown: false,
+        showHabits: false,
+        showActivityTimeline: false,
+        showCurrentTimer: true,
+        showExamTargets: true,
+        showXpLevel: true
+      }
+    }).catch(() => {}),
+    prisma.userSettings.create({ data: { userId: user.id } }).catch(() => {}),
+    prisma.rankingPreference.create({ data: { userId: user.id } }).catch(() => {})
+  ]);
 
   // Automatically create a starter student workspace so new accounts land straight in a working app
   const workspace = await createWorkspaceFromTrack(prisma, {
@@ -79,7 +107,7 @@ router.post('/register', authLimiter, validateBody(registerSchema), asyncHandler
   });
 
   await issueSession(prisma, user.id, req, res);
-  res.status(201).json({ user, defaultWorkspaceId: workspace.id });
+  res.status(201).json({ user, defaultWorkspaceId: workspace.id, needsOnboarding: !user.onboarded });
 }));
 
 router.post('/login', authLimiter, validateBody(loginSchema), asyncHandler(async (req, res) => {
@@ -91,7 +119,7 @@ router.post('/login', authLimiter, validateBody(loginSchema), asyncHandler(async
   }
   await issueSession(prisma, user.id, req, res);
   res.json({
-    user: { id: user.id, name: user.name, email: user.email, timezone: user.timezone, createdAt: user.createdAt }
+    user: { id: user.id, name: user.name, email: user.email, timezone: user.timezone, role: user.role, studyOsId: user.studyOsId, username: user.username, onboarded: user.onboarded, createdAt: user.createdAt }
   });
 }));
 

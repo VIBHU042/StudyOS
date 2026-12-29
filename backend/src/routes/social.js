@@ -93,10 +93,25 @@ router.post('/onboarding', requireAuth, validateBody(onboardingSchema), asyncHan
   const taken = await prisma.user.findUnique({ where: { username } });
   if (taken && taken.id !== req.user.id) throw conflict('That username is already taken.');
   const user = await googleAuth.completeOnboarding(prisma, { userId: req.user.id, ...req.body, username });
-  res.json({ user: { id: user.id, name: user.name, username: user.username, studyOsId: user.studyOsId, onboarded: user.onboarded } });
+  res.json({
+    user: {
+      id: user.id, name: user.name, email: user.email, username: user.username,
+      studyOsId: user.studyOsId, role: user.role, timezone: user.timezone, onboarded: user.onboarded
+    }
+  });
 }));
 
 // 3. Profiles & Privacy Settings
+router.get('/profile/me', requireAuth, asyncHandler(async (req, res) => {
+  const prisma = getPrisma();
+  const profile = await social.getPublicProfile(prisma, req.user.id, req.user.id);
+  const [privacy, ranking] = await Promise.all([
+    prisma.privacySettings.findUnique({ where: { userId: req.user.id } }),
+    prisma.rankingPreference.findUnique({ where: { userId: req.user.id } })
+  ]);
+  res.json({ user: req.user, profile, privacy, rankingPreferences: ranking || { optInGlobal: false, optInFriend: true, optInExam: false } });
+}));
+
 router.get('/users/search', requireAuth, asyncHandler(async (req, res) => {
   const users = await social.searchUsers(getPrisma(), req.user.id, req.query.q);
   res.json({ users });
@@ -180,11 +195,19 @@ router.get('/friends', requireAuth, asyncHandler(async (req, res) => {
 
 router.post('/friends/requests', requireAuth, asyncHandler(async (req, res) => {
   const request = await social.sendFriendRequest(getPrisma(), req.user.id, req.body?.target);
+  const io = req.app.get('io');
+  if (io && request?.receiverId) {
+    io.to(`user:${request.receiverId}`).emit('notification:new', { type: 'friend_request', requestId: request.id });
+  }
   res.status(201).json({ request });
 }));
 
 router.post('/friends/requests/:requestId/:action', requireAuth, asyncHandler(async (req, res) => {
   const result = await social.respondFriendRequest(getPrisma(), req.user.id, req.params.requestId, req.params.action);
+  const io = req.app.get('io');
+  if (io && req.params.action === 'accept' && result?.senderId) {
+    io.to(`user:${result.senderId}`).emit('notification:new', { type: 'friend_accepted', requestId: result.id });
+  }
   res.json({ request: result });
 }));
 

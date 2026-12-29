@@ -103,6 +103,26 @@ router.get('/rooms', requireAuth, asyncHandler(async (req, res) => {
   res.json({ rooms });
 }));
 
+router.get('/rooms/invitations', requireAuth, asyncHandler(async (req, res) => {
+  const invitations = await getPrisma().roomInvitation.findMany({
+    where: { inviteeId: req.user.id, status: 'pending' },
+    include: {
+      room: { select: { id: true, name: true, description: true, visibility: true, inviteOnly: true, maxParticipants: true } },
+      inviter: { select: { id: true, name: true, username: true, studyOsId: true, profile: true } }
+    },
+    orderBy: { createdAt: 'desc' }
+  });
+  res.json({ invitations });
+}));
+
+router.post('/rooms/invitations/:inviteId/reject', requireAuth, asyncHandler(async (req, res) => {
+  const prisma = getPrisma();
+  const inv = await prisma.roomInvitation.findFirst({ where: { id: req.params.inviteId, inviteeId: req.user.id } });
+  if (!inv) throw notFound('Invitation not found.');
+  await prisma.roomInvitation.update({ where: { id: inv.id }, data: { status: 'rejected' } });
+  res.json({ ok: true });
+}));
+
 router.post('/rooms', requireAuth, asyncHandler(async (req, res) => {
   const room = await roomService.createRoom(getPrisma(), { ownerId: req.user.id, ...req.body });
   res.status(201).json({ room });
@@ -110,30 +130,55 @@ router.post('/rooms', requireAuth, asyncHandler(async (req, res) => {
 
 router.post('/rooms/:roomId/join', requireAuth, asyncHandler(async (req, res) => {
   const member = await roomService.joinRoom(getPrisma(), { roomId: req.params.roomId, userId: req.user.id, password: req.body?.password });
+  const io = req.app.get('io');
+  if (io) io.to(`room:${req.params.roomId}`).emit('room:member_update', { roomId: req.params.roomId, action: 'join', userId: req.user.id });
   res.json({ member });
 }));
 
 router.post('/rooms/:roomId/invite', requireAuth, asyncHandler(async (req, res) => {
   const invite = await roomService.inviteToRoom(getPrisma(), { roomId: req.params.roomId, inviterId: req.user.id, inviteeId: req.body?.userId });
+  const io = req.app.get('io');
+  if (io && invite?.inviteeId) {
+    io.to(`user:${invite.inviteeId}`).emit('notification:new', { type: 'room_invite', roomId: req.params.roomId, inviteId: invite.id });
+    io.to(`user:${invite.inviteeId}`).emit('room:invite', { roomId: req.params.roomId, inviteId: invite.id });
+  }
   res.status(201).json({ invite });
 }));
 
 router.post('/rooms/:roomId/timer-sync', requireAuth, asyncHandler(async (req, res) => {
   const member = await roomService.syncRoomMemberTimer(getPrisma(), { userId: req.user.id, roomId: req.params.roomId, ...req.body });
+  const io = req.app.get('io');
+  if (io && member) {
+    io.to(`room:${req.params.roomId}`).emit('room:timer_update', {
+      roomId: req.params.roomId,
+      userId: req.user.id,
+      studyOsId: req.user.studyOsId,
+      ...member,
+      serverNow: new Date().toISOString()
+    });
+  }
   res.json({ member });
 }));
 
 router.patch('/rooms/:roomId/members/:userId/role', requireAuth, asyncHandler(async (req, res) => {
   const member = await roomService.updateMemberRole(getPrisma(), { roomId: req.params.roomId, actorId: req.user.id, targetUserId: req.params.userId, role: req.body?.role });
+  const io = req.app.get('io');
+  if (io) io.to(`room:${req.params.roomId}`).emit('room:member_update', { roomId: req.params.roomId, action: 'role', userId: req.params.userId, role: req.body?.role });
   res.json({ member });
 }));
 
 router.delete('/rooms/:roomId/members/:userId', requireAuth, asyncHandler(async (req, res) => {
-  res.json(await roomService.removeRoomMember(getPrisma(), { roomId: req.params.roomId, actorId: req.user.id, targetUserId: req.params.userId }));
+  const out = await roomService.removeRoomMember(getPrisma(), { roomId: req.params.roomId, actorId: req.user.id, targetUserId: req.params.userId });
+  const io = req.app.get('io');
+  if (io) io.to(`room:${req.params.roomId}`).emit('room:member_update', { roomId: req.params.roomId, action: 'remove', userId: req.params.userId });
+  res.json(out);
 }));
 
 router.delete('/rooms/:roomId', requireAuth, asyncHandler(async (req, res) => {
-  res.json(await roomService.deleteRoom(getPrisma(), { roomId: req.params.roomId, actorId: req.user.id }));
+  const out = await roomService.deleteRoom(getPrisma(), { roomId: req.params.roomId, actorId: req.user.id });
+  const io = req.app.get('io');
+  if (io) io.to(`room:${req.params.roomId}`).emit('room:member_update', { roomId: req.params.roomId, action: 'deleted' });
+  res.json(out);
 }));
 
 router.get('/rooms/:roomId/messages', requireAuth, asyncHandler(async (req, res) => {
@@ -188,24 +233,50 @@ router.get('/conversations/:conversationId/messages', requireAuth, asyncHandler(
 
 router.post('/messages', requireAuth, asyncHandler(async (req, res) => {
   const message = await msgService.sendMessage(getPrisma(), { senderId: req.user.id, ...req.body });
+  const io = req.app.get('io');
+  if (io) {
+    const channel = message.roomId ? `room:${message.roomId}` : message.conversationId ? `conv:${message.conversationId}` : null;
+    if (channel) io.to(channel).emit('message:new', message);
+  }
   res.status(201).json({ message });
 }));
 
 router.patch('/messages/:messageId', requireAuth, asyncHandler(async (req, res) => {
   const message = await msgService.editMessage(getPrisma(), { messageId: req.params.messageId, userId: req.user.id, body: req.body?.body });
+  const io = req.app.get('io');
+  if (io && message) {
+    const channel = message.roomId ? `room:${message.roomId}` : message.conversationId ? `conv:${message.conversationId}` : null;
+    if (channel) io.to(channel).emit('message:updated', message);
+  }
   res.json({ message });
 }));
 
 router.delete('/messages/:messageId', requireAuth, asyncHandler(async (req, res) => {
-  res.json({ message: await msgService.deleteMessage(getPrisma(), { messageId: req.params.messageId, userId: req.user.id }) });
+  const message = await msgService.deleteMessage(getPrisma(), { messageId: req.params.messageId, userId: req.user.id });
+  const io = req.app.get('io');
+  if (io && message) {
+    const channel = message.roomId ? `room:${message.roomId}` : message.conversationId ? `conv:${message.conversationId}` : null;
+    if (channel) io.to(channel).emit('message:deleted', { id: message.id, roomId: message.roomId, conversationId: message.conversationId });
+  }
+  res.json({ message });
 }));
 
 router.post('/messages/:messageId/pin', requireAuth, asyncHandler(async (req, res) => {
-  res.json({ message: await msgService.pinMessage(getPrisma(), { messageId: req.params.messageId, userId: req.user.id, pinned: req.body?.pinned }) });
+  const message = await msgService.pinMessage(getPrisma(), { messageId: req.params.messageId, userId: req.user.id, pinned: req.body?.pinned });
+  const io = req.app.get('io');
+  if (io && message?.roomId) io.to(`room:${message.roomId}`).emit('message:updated', message);
+  res.json({ message });
 }));
 
 router.post('/messages/:messageId/reactions', requireAuth, asyncHandler(async (req, res) => {
-  res.json(await msgService.toggleReaction(getPrisma(), { messageId: req.params.messageId, userId: req.user.id, emoji: req.body?.emoji }));
+  const out = await msgService.toggleReaction(getPrisma(), { messageId: req.params.messageId, userId: req.user.id, emoji: req.body?.emoji });
+  const io = req.app.get('io');
+  if (io) {
+    const msg = await getPrisma().message.findUnique({ where: { id: req.params.messageId } });
+    const channel = msg?.roomId ? `room:${msg.roomId}` : msg?.conversationId ? `conv:${msg.conversationId}` : null;
+    if (channel) io.to(channel).emit('message:reaction', { messageId: req.params.messageId, userId: req.user.id, ...out });
+  }
+  res.json(out);
 }));
 
 router.get('/stickers/packs', requireAuth, asyncHandler(async (req, res) => {
@@ -234,7 +305,10 @@ router.post('/stickers/:stickerId/favorite', requireAuth, asyncHandler(async (re
 // ============================================================
 router.get('/events', requireAuth, asyncHandler(async (req, res) => {
   const prisma = getPrisma();
-  const events = await prisma.event.findMany({ where: { active: true }, include: { badge: true }, orderBy: { startAt: 'desc' } });
+  const [events, userBadges] = await Promise.all([
+    prisma.event.findMany({ where: { active: true }, include: { badge: true }, orderBy: { startAt: 'desc' } }),
+    prisma.userBadge.findMany({ where: { userId: req.user.id }, include: { badge: true }, orderBy: { awardedAt: 'desc' } })
+  ]);
   const enriched = [];
   for (const ev of events) {
     const progress = await computeEventProgress(prisma, ev, req.user.id, req.user.timezone);
@@ -247,7 +321,7 @@ router.get('/events', requireAuth, asyncHandler(async (req, res) => {
       rewardClaimed: Boolean(part?.rewardClaimedAt)
     });
   }
-  res.json({ events: enriched });
+  res.json({ events: enriched, earnedBadges: userBadges.map(ub => ({ ...ub.badge, awardedAt: ub.awardedAt })) });
 }));
 
 router.post('/events/:eventId/claim', requireAuth, asyncHandler(async (req, res) => {
@@ -328,6 +402,8 @@ router.post('/admin/announcements', requireAuth, requireAdmin, asyncHandler(asyn
     });
   }
   await logAdminAction(prisma, { adminId: req.user.id, action: 'BROADCAST_ANNOUNCEMENT', targetType: 'Notification', details: { title, recipients: users.length } });
+  const io = req.app.get('io');
+  if (io) io.emit('notification:new', { type: 'announcement', title: String(title).trim() });
   res.status(201).json({ sent: users.length });
 }));
 

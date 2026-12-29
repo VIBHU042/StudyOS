@@ -9,6 +9,12 @@ window.StudyRealtime = (function () {
     if (socket) socket.on(event, fn);
   }
 
+  function off(event, fn) {
+    const set = listeners.get(event);
+    if (set) set.delete(fn);
+    if (socket) socket.off(event, fn);
+  }
+
   function emit(event, payload, ack) {
     if (!socket || !socket.connected) {
       if (ack) ack({ ok: false, offline: true });
@@ -19,7 +25,8 @@ window.StudyRealtime = (function () {
   }
 
   function connect() {
-    if (socket || typeof window.io !== 'function') return null;
+    if (socket) return socket;
+    if (typeof window.io !== 'function') return null;
     try {
       socket = window.io({ withCredentials: true, transports: ['websocket', 'polling'] });
       for (const [ev, set] of listeners.entries()) {
@@ -38,5 +45,5 @@ window.StudyRealtime = (function () {
     }
   }
 
-  return { connect, disconnect, on, emit, isConnected: () => Boolean(socket && socket.connected) };
+  return { connect, disconnect, on, off, emit, isConnected: () => Boolean(socket && socket.connected) };
 })();

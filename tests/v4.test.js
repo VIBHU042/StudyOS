@@ -259,4 +259,87 @@ describe('Study Rooms, RBAC, Chat, Stickers & Verified Event Rewards', () => {
     assert.equal(claim.rewardXp, 500);
     await assert.rejects(() => claimEventReward(prisma, { eventId: ev.id, userId: a.id }), /already claimed/);
   });
+
+  it('isolates saved laps inside a shared room to each owner with zero duplicate time or XP', async () => {
+    const timerService = require('../backend/src/services/timerService');
+    const prisma = createV4MockPrisma();
+    // Add timerLap model dynamically for this test
+    prisma._db.timerLap = [];
+    prisma.timerLap = {
+      async findUnique({ where }) { return prisma._db.timerLap.find(r => r.id === where.id || r.idempotencyKey === where.idempotencyKey) || null; },
+      async findFirst({ where }) { return prisma._db.timerLap.find(r => r.id === where.id && r.workspaceId === where.workspaceId) || null; },
+      async create({ data }) { const r = { id: `lap_${prisma._db.timerLap.length + 1}`, createdAt: new Date(), ...data }; prisma._db.timerLap.push(r); return r; },
+      async update({ where, data }) { const r = prisma._db.timerLap.find(x => x.id === where.id); Object.assign(r, data); return r; }
+    };
+    // Patch timerSession lookup to include empty laps array and workspaceId_clientId matching
+    const origFindUnique = prisma.timerSession.findUnique;
+    prisma.timerSession.findUnique = async ({ where }) => {
+      if (where.workspaceId_clientId) {
+        return prisma._db.timerSession.find(t => t.workspaceId === where.workspaceId_clientId.workspaceId && t.clientId === where.workspaceId_clientId.clientId) || null;
+      }
+      return origFindUnique({ where });
+    };
+    const origFindFirst = prisma.timerSession.findFirst;
+    prisma.timerSession.findFirst = async ({ where, include }) => {
+      const found = await origFindFirst({ where });
+      if (found && include?.laps) return { ...found, laps: prisma._db.timerLap.filter(l => l.timerSessionId === found.id) };
+      return found;
+    };
+    prisma.studySession.findUnique = async ({ where }) => prisma._db.studySession.find(s => s.timerLapId === where.timerLapId) || null;
+    prisma.dailyCompletion.upsert = async ({ where, update, create }) => {
+      const k = where.workspaceId_subjectId_localDate;
+      const ex = prisma._db.dailyCompletion.find(c => c.workspaceId === k.workspaceId && c.subjectId === k.subjectId && c.localDate === k.localDate);
+      if (ex) { Object.assign(ex, update); return ex; }
+      const row = { id: `dc_${prisma._db.dailyCompletion.length + 1}`, ...create };
+      prisma._db.dailyCompletion.push(row);
+      return row;
+    };
+
+    const { user: a } = await googleAuth.findOrCreateGoogleUser(prisma, { providerAccountId: 'la', email: 'la@z.com', name: 'Aarav' });
+    const { user: b } = await googleAuth.findOrCreateGoogleUser(prisma, { providerAccountId: 'lb', email: 'lb@z.com', name: 'Diya' });
+    await googleAuth.completeOnboarding(prisma, { userId: a.id, displayName: 'Aarav', username: 'aarav_l', examTrackIds: ['jee_barch'] });
+    await googleAuth.completeOnboarding(prisma, { userId: b.id, displayName: 'Diya', username: 'diya_l', examTrackIds: ['neet'] });
+
+    const wsA = prisma._db.studentWorkspace.find(w => w.userId === a.id);
+    const wsB = prisma._db.studentWorkspace.find(w => w.userId === b.id);
+    const subA = prisma._db.subject.find(s => s.workspaceId === wsA.id);
+    const subB = prisma._db.subject.find(s => s.workspaceId === wsB.id);
+
+    const room = await roomService.createRoom(prisma, { ownerId: a.id, name: 'Focus Room', visibility: 'private' });
+    await roomService.inviteToRoom(prisma, { roomId: room.id, inviterId: a.id, inviteeId: b.id });
+    await roomService.joinRoom(prisma, { roomId: room.id, userId: b.id });
+
+    // Both start personal timers linked to the same roomId
+    const tA = (await timerService.startTimer(prisma, { workspaceId: wsA.id, clientId: 'cA', roomId: room.id, mode: 'stopwatch', subjectId: subA.id })).timer;
+    const tB = (await timerService.startTimer(prisma, { workspaceId: wsB.id, clientId: 'cB', roomId: room.id, mode: 'stopwatch', subjectId: subB.id })).timer;
+    assert.equal(tA.roomId, room.id);
+    assert.equal(tB.roomId, room.id);
+
+    // Backdate startedAt/lastResumedAt so lap captures 45m for A and 30m for B
+    prisma._db.timerSession.find(t => t.id === tA.id).lastResumedAt = new Date(Date.now() - 45 * 60000);
+    prisma._db.timerSession.find(t => t.id === tB.id).lastResumedAt = new Date(Date.now() - 30 * 60000);
+
+    const lapA = (await timerService.createLap(prisma, { workspaceId: wsA.id, timerId: tA.id, idempotencyKey: 'idem_a_1', subjectId: subA.id })).lap;
+    const lapB = (await timerService.createLap(prisma, { workspaceId: wsB.id, timerId: tB.id, idempotencyKey: 'idem_b_1', subjectId: subB.id })).lap;
+
+    // Cross-workspace save attempt must fail
+    await assert.rejects(() => timerService.saveLap(prisma, { workspaceId: wsB.id, lapId: lapA.id, payload: {} }), /not found/);
+
+    // Save A's lap twice — must deduplicate XP & minutes
+    const save1 = await timerService.saveLap(prisma, { workspaceId: wsA.id, lapId: lapA.id, payload: { subjectId: subA.id, activity: 'Practice', questions: 10, correct: 8 } });
+    const save2 = await timerService.saveLap(prisma, { workspaceId: wsA.id, lapId: lapA.id, payload: { subjectId: subA.id, activity: 'Practice', questions: 10, correct: 8 } });
+    assert.equal(save1.deduplicated, false);
+    assert.equal(save2.deduplicated, true);
+
+    await timerService.saveLap(prisma, { workspaceId: wsB.id, lapId: lapB.id, payload: { subjectId: subB.id, activity: 'Lecture' } });
+
+    const sessA = prisma._db.studySession.filter(s => s.workspaceId === wsA.id);
+    const sessB = prisma._db.studySession.filter(s => s.workspaceId === wsB.id);
+    assert.equal(sessA.length, 1);
+    assert.equal(sessB.length, 1);
+    assert.equal(sessA[0].minutes, 45);
+    assert.equal(sessB[0].minutes, 30);
+    assert.equal(prisma._db.xpLedger.filter(x => x.workspaceId === wsA.id).length, 1);
+    assert.equal(prisma._db.xpLedger.filter(x => x.workspaceId === wsB.id).length, 1);
+  });
 });

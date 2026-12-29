@@ -99,6 +99,75 @@ window.StudyAPI = (function () {
     importMigration: (wid, backup) => request(`/workspaces/${wid}/migration/import`, { method: 'POST', body: { backup } }),
     exportWorkspace: (wid) => request(`/workspaces/${wid}/export`),
     aiStatus: (wid) => request(`/workspaces/${wid}/ai/status`),
-    askAiCoach: (wid, prompt, model) => request(`/workspaces/${wid}/ai/coach`, { method: 'POST', body: { prompt, model } })
+    askAiCoach: (wid, prompt, model) => request(`/workspaces/${wid}/ai/coach`, { method: 'POST', body: { prompt, model } }),
+
+    // v4 Google OAuth & Multi-Exam Onboarding
+    googleStatus: () => request('/auth/google/status'),
+    googleTokenLogin: (idToken) => request('/auth/google/token', { method: 'POST', body: { idToken } }),
+    onboarding: (body) => request('/onboarding', { method: 'POST', body }),
+
+    // v4 Profiles & Privacy
+    searchUsers: (q) => request(`/users/search?q=${encodeURIComponent(q || '')}`),
+    getMyProfile: () => request('/profile/me'),
+    getProfile: (identifier) => request(`/profiles/${encodeURIComponent(identifier)}`),
+    updateMyProfile: (body) => request('/profile/me', { method: 'PATCH', body }),
+    getPrivacy: () => request('/privacy'),
+    savePrivacy: (body) => request('/privacy', { method: 'PUT', body }),
+
+    // v4 Friends & Blocking
+    friends: () => request('/friends'),
+    sendFriendRequest: (target) => request('/friends/requests', { method: 'POST', body: { target } }),
+    respondFriendRequest: (requestId, action) => request(`/friends/requests/${requestId}/${action}`, { method: 'POST' }),
+    removeFriend: (friendId) => request(`/friends/${friendId}`, { method: 'DELETE' }),
+    blockUser: (userId) => request('/blocks', { method: 'POST', body: { userId } }),
+    unblockUser: (userId) => request(`/blocks/${userId}`, { method: 'DELETE' }),
+
+    // v4 Notifications
+    notifications: () => request('/notifications'),
+    markNotificationRead: (id) => request(`/notifications/${id}/read`, { method: 'POST' }),
+    markAllNotificationsRead: () => request('/notifications/read-all', { method: 'POST' }),
+
+    // v4 Study Rooms
+    rooms: () => request('/rooms'),
+    createRoom: (body) => request('/rooms', { method: 'POST', body }),
+    joinRoom: (roomId, password) => request(`/rooms/${roomId}/join`, { method: 'POST', body: password ? { password } : {} }),
+    inviteToRoom: (roomId, userId) => request(`/rooms/${roomId}/invite`, { method: 'POST', body: { userId } }),
+    roomInvitations: () => request('/rooms/invitations'),
+    rejectRoomInvite: (inviteId) => request(`/rooms/invitations/${inviteId}/reject`, { method: 'POST' }),
+    syncRoomTimer: (roomId, body) => request(`/rooms/${roomId}/timer-sync`, { method: 'POST', body }),
+    updateRoomRole: (roomId, userId, role) => request(`/rooms/${roomId}/members/${userId}/role`, { method: 'PATCH', body: { role } }),
+    removeRoomMember: (roomId, userId) => request(`/rooms/${roomId}/members/${userId}`, { method: 'DELETE' }),
+    deleteRoom: (roomId) => request(`/rooms/${roomId}`, { method: 'DELETE' }),
+    roomMessages: (roomId, limit = 50) => request(`/rooms/${roomId}/messages?limit=${limit}`),
+
+    // v4 Direct & Group Messaging + Stickers
+    conversations: () => request('/conversations'),
+    directConversation: (userId) => request('/conversations/direct', { method: 'POST', body: { userId } }),
+    createGroupConversation: (body) => request('/conversations/group', { method: 'POST', body }),
+    conversationMessages: (conversationId) => request(`/conversations/${conversationId}/messages`),
+    sendMessage: (body) => request('/messages', { method: 'POST', body }),
+    editMessage: (messageId, body) => request(`/messages/${messageId}`, { method: 'PATCH', body: { body } }),
+    deleteMessage: (messageId) => request(`/messages/${messageId}`, { method: 'DELETE' }),
+    pinMessage: (messageId, pinned) => request(`/messages/${messageId}/pin`, { method: 'POST', body: { pinned } }),
+    toggleReaction: (messageId, emoji) => request(`/messages/${messageId}/reactions`, { method: 'POST', body: { emoji } }),
+    stickerPacks: () => request('/stickers/packs'),
+    toggleFavoriteSticker: (stickerId) => request(`/stickers/${stickerId}/favorite`, { method: 'POST' }),
+
+    // v4 Themes
+    themePresets: () => request('/themes/presets'),
+    myThemes: () => request('/themes/me'),
+    saveCustomTheme: (body) => request('/themes/custom', { method: 'POST', body }),
+    setActiveTheme: (body) => request('/themes/active', { method: 'PUT', body }),
+    deleteCustomTheme: (id) => request(`/themes/custom/${id}`, { method: 'DELETE' }),
+
+    // v4 Events, Rankings & Admin Dashboard
+    events: () => request('/events'),
+    claimEvent: (eventId) => request(`/events/${eventId}/claim`, { method: 'POST' }),
+    rankingPrefs: () => request('/rankings/preferences'),
+    saveRankingPrefs: (body) => request('/rankings/preferences', { method: 'PUT', body }),
+    adminStats: () => request('/admin/stats'),
+    adminUsers: () => request('/admin/users'),
+    adminCreateEvent: (body) => request('/admin/events', { method: 'POST', body }),
+    adminAnnouncement: (body) => request('/admin/announcements', { method: 'POST', body })
   };
 })();

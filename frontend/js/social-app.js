@@ -1,0 +1,1743 @@
+// StudyOS v4 Interactive Social & Platform Frontend
+// Connects directly to real Express REST APIs + Socket.IO (zero mock data, zero placeholder screens)
+(function () {
+  const api = window.StudyAPI;
+  const rt = window.StudyRealtime;
+  const modalRoot = document.getElementById('social-modal-root');
+
+  const S = {
+    view: null,          // 'friends' | 'friend-profile' | 'rooms' | 'room' | 'messages' | 'events' | 'profile' | 'admin'
+    roomId: null,
+    roomData: null,
+    roomMessages: [],
+    roomSearch: '',
+    replyTo: null,
+    editingMsgId: null,
+    convId: null,
+    conversations: [],
+    convMessages: [],
+    friendsData: { friends: [], incoming: [], outgoing: [], blocked: [] },
+    searchResults: [],
+    searchQuery: '',
+    friendProfile: null,
+    rooms: [],
+    roomInvites: [],
+    stickerData: { packs: [], favorites: [], recents: [] },
+    stickerPackTab: 'all',
+    showStickerPicker: false,
+    stickerTarget: null, // 'room' | 'conv'
+    events: [],
+    earnedBadges: [],
+    myProfile: null,
+    myPrivacy: null,
+    myRanking: null,
+    mySubjects: [],
+    myChapters: [],
+    activeTimer: null,
+    pendingLaps: [],
+    adminData: null,
+    typingText: '',
+    timerTickId: null,
+    typingTimeout: null,
+    socketsBound: false,
+    serverOffsetMs: 0,
+    unreadNotifs: 0
+  };
+
+  function esc(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  function safeSvg(svg) {
+    const raw = String(svg || '');
+    if (!raw.trim().startsWith('<svg')) return '';
+    return raw.replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, '').replace(/\son\w+="[^"]*"/gi, '');
+  }
+
+  function fmtHMS(sec) {
+    const s = Math.max(0, Math.floor(Number(sec) || 0));
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const r = s % 60;
+    return [h, m, r].map(v => String(v).padStart(2, '0')).join(':');
+  }
+
+  function fmtMin(min) {
+    const m = Math.max(0, Math.round(Number(min) || 0));
+    if (m < 60) return `${m}m`;
+    const h = Math.floor(m / 60);
+    const r = m % 60;
+    return r ? `${h}h ${r}m` : `${h}h`;
+  }
+
+  function fmtTime(iso) {
+    if (!iso) return '';
+    try { return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); }
+    catch (_) { return ''; }
+  }
+
+  function initials(name) {
+    return String(name || 'S').trim().split(/\s+/).map(p => p[0]).slice(0, 2).join('').toUpperCase() || 'S';
+  }
+
+  function sess() { return window.StudySession; }
+  function toast(msg, isErr = false) { sess()?.toast ? sess().toast(msg, isErr) : console.log(msg); }
+
+  function setHeader(title, sub) {
+    const t = document.getElementById('topbar-title');
+    const s = document.getElementById('topbar-sub');
+    if (t) t.textContent = title;
+    if (s) s.textContent = sub || '';
+  }
+
+  function setActiveNav(view) {
+    document.querySelectorAll('#sidebar-nav .nav-btn').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('#v4-sidebar-social .nav-btn').forEach(b => {
+      const v = b.dataset.view;
+      b.classList.toggle('active', v === view || (view === 'friend-profile' && v === 'friends') || (view === 'room' && v === 'rooms'));
+    });
+  }
+
+  function closeSocialModal() { if (modalRoot) modalRoot.innerHTML = ''; }
+
+  function openSocialModal(title, bodyHtml, footHtml = '', wide = false) {
+    if (!modalRoot) return;
+    modalRoot.innerHTML = `
+      <div class="modal-backdrop" data-social="backdrop">
+        <div class="modal-dialog ${wide ? 'wide' : ''}" role="dialog" aria-modal="true" aria-label="${esc(title)}" style="${wide ? 'max-width:720px' : ''}">
+          <div class="modal-head">
+            <h2>${esc(title)}</h2>
+            <button class="btn btn-ghost btn-icon btn-sm" data-social="close-modal" aria-label="Close">×</button>
+          </div>
+          <div class="modal-body">${bodyHtml}</div>
+          ${footHtml ? `<div class="modal-foot">${footHtml}</div>` : ''}
+        </div>
+      </div>`;
+  }
+
+  function renderMain(html) {
+    const main = document.getElementById('main-content');
+    if (main) main.innerHTML = html;
+  }
+
+  function renderAuthGate(featureLabel) {
+    const online = sess()?.isOnline();
+    setHeader(featureLabel, online ? 'Sign in required' : 'Backend offline');
+    if (!online) {
+      renderMain(`
+        <div class="card" style="max-width:680px;margin:18px auto;padding:22px">
+          <h2 style="margin:0 0 8px">${esc(featureLabel)} requires the StudyOS v4 backend</h2>
+          <p style="margin:0 0 14px;color:var(--text-secondary);font-size:13.5px">No mock data is shown here. Start PostgreSQL and the Express + Socket.IO server to use real accounts, friends, live study rooms, chat, stickers, events, and admin controls.</p>
+          <pre style="padding:12px;border-radius:8px;background:var(--surface-subtle);font-family:var(--font-mono);font-size:12px;overflow-x:auto">docker compose up -d db
+cd backend &amp;&amp; npm install
+npx prisma migrate dev --schema=../prisma/schema.prisma --name init
+node ../prisma/seed.js
+npm run dev</pre>
+          <div class="row-wrap" style="margin-top:14px;gap:8px">
+            <button class="btn btn-primary" data-social="retry-backend">Retry Connection</button>
+            <button class="btn" data-action="go" data-view="overview">Back to Overview</button>
+          </div>
+        </div>`);
+      return false;
+    }
+    if (!sess()?.getUser()) {
+      renderMain(`
+        <div class="card" style="max-width:540px;margin:24px auto;padding:22px;text-align:center">
+          <h2 style="margin:0 0 8px">Sign in to open ${esc(featureLabel)}</h2>
+          <p style="margin:0 0 16px;color:var(--text-secondary);font-size:13.5px">Sign in with Google or email/password so your friends, rooms, messages, privacy toggles, and rewards stay isolated to your own account.</p>
+          <div class="row-wrap" style="justify-content:center;gap:8px">
+            <button class="btn btn-primary" data-bridge="open-auth">Sign in / Register</button>
+            <button class="btn" data-action="go" data-view="overview">Back to Overview</button>
+          </div>
+        </div>`);
+      return false;
+    }
+    return true;
+  }
+
+  // ---- Local timestamp ticker (zero network polling!) ----
+  function stopTicker() {
+    if (S.timerTickId) { clearInterval(S.timerTickId); S.timerTickId = null; }
+  }
+
+  function startTicker() {
+    stopTicker();
+    const tick = () => {
+      const nowMs = Date.now() + S.serverOffsetMs;
+      document.querySelectorAll('[data-live-timer]').forEach(el => {
+        const status = el.dataset.status;
+        const acc = Number(el.dataset.acc) || 0;
+        const started = el.dataset.started ? new Date(el.dataset.started).getTime() : 0;
+        const elapsed = (status === 'studying' || status === 'active' || status === 'break') && started
+          ? acc + Math.max(0, Math.floor((nowMs - started) / 1000))
+          : acc;
+        el.textContent = fmtHMS(elapsed);
+      });
+    };
+    tick();
+    S.timerTickId = setInterval(tick, 1000);
+  }
+
+  // ---- Socket.IO Real-time Event Listeners ----
+  function bindSocketEvents() {
+    if (S.socketsBound || !rt) return;
+    S.socketsBound = true;
+
+    rt.on('notification:new', () => {
+      refreshNotifBadge();
+      if (S.view === 'friends') loadFriends();
+      if (S.view === 'rooms') loadRooms();
+    });
+
+    rt.on('room:invite', () => {
+      toast('You received a Study Room invitation!');
+      refreshNotifBadge();
+      if (S.view === 'rooms') loadRooms();
+    });
+
+    rt.on('room:timer_update', (p) => {
+      if (p.serverNow) S.serverOffsetMs = new Date(p.serverNow).getTime() - Date.now();
+      if (S.view === 'room' && S.roomId === p.roomId && S.roomData) {
+        const m = (S.roomData.members || []).find(x => x.userId === p.userId);
+        if (m) {
+          m.timerStatus = p.timerStatus;
+          m.currentSubject = p.currentSubject;
+          m.currentChapter = p.currentChapter;
+          m.currentActivity = p.currentActivity;
+          m.timerStartedAt = p.timerStartedAt;
+          m.accumulatedSec = p.accumulatedSec;
+          m.targetSec = p.targetSec;
+          renderRoomParticipants();
+        } else {
+          openRoom(S.roomId);
+        }
+      }
+    });
+
+    rt.on('room:member_update', (p) => {
+      if (S.view === 'room' && S.roomId === p.roomId) {
+        if (p.action === 'deleted') {
+          toast('Room was deleted by its owner.');
+          loadRooms();
+        } else {
+          openRoom(S.roomId);
+        }
+      }
+    });
+
+    rt.on('presence:update', (p) => {
+      if (S.friendsData?.friends) {
+        for (const f of S.friendsData.friends) {
+          if (f.studyOsId === p.studyOsId) f.isOnline = p.isOnline;
+        }
+        if (S.view === 'friends') renderFriends();
+      }
+    });
+
+    rt.on('message:new', (msg) => {
+      if (S.view === 'room' && msg.roomId && msg.roomId === S.roomId) {
+        if (!S.roomMessages.some(m => m.id === msg.id)) {
+          S.roomMessages.push(msg);
+          renderRoomChatFeed();
+        }
+      } else if (S.view === 'messages' && msg.conversationId && msg.conversationId === S.convId) {
+        if (!S.convMessages.some(m => m.id === msg.id)) {
+          S.convMessages.push(msg);
+          renderConvChatFeed();
+        }
+      }
+    });
+
+    rt.on('message:updated', (msg) => {
+      const updateList = (arr) => {
+        const idx = arr.findIndex(m => m.id === msg.id);
+        if (idx !== -1) arr[idx] = { ...arr[idx], ...msg };
+      };
+      updateList(S.roomMessages);
+      updateList(S.convMessages);
+      if (S.view === 'room' && msg.roomId === S.roomId) renderRoomChatFeed();
+      if (S.view === 'messages' && msg.conversationId === S.convId) renderConvChatFeed();
+    });
+
+    rt.on('message:deleted', (p) => {
+      S.roomMessages = S.roomMessages.filter(m => m.id !== p.id);
+      S.convMessages = S.convMessages.filter(m => m.id !== p.id);
+      if (S.view === 'room' && p.roomId === S.roomId) renderRoomChatFeed();
+      if (S.view === 'messages' && p.conversationId === S.convId) renderConvChatFeed();
+    });
+
+    rt.on('message:reaction', (p) => {
+      const patch = (arr) => {
+        const msg = arr.find(m => m.id === p.messageId);
+        if (!msg) return false;
+        msg.reactions = Array.isArray(msg.reactions) ? msg.reactions : [];
+        if (p.action === 'added') {
+          if (!msg.reactions.some(r => r.userId === p.userId && r.emoji === p.emoji)) {
+            msg.reactions.push({ userId: p.userId, emoji: p.emoji });
+          }
+        } else {
+          msg.reactions = msg.reactions.filter(r => !(r.userId === p.userId && r.emoji === p.emoji));
+        }
+        return true;
+      };
+      if (S.view === 'room' && patch(S.roomMessages)) renderRoomChatFeed();
+      if (S.view === 'messages' && patch(S.convMessages)) renderConvChatFeed();
+    });
+
+    rt.on('chat:typing', (p) => {
+      const matchRoom = S.view === 'room' && p.roomId && p.roomId === S.roomId;
+      const matchConv = S.view === 'messages' && p.conversationId && p.conversationId === S.convId;
+      if (!matchRoom && !matchConv) return;
+      S.typingText = p.isTyping ? `${p.user?.name || 'Someone'} is typing…` : '';
+      const el = document.getElementById('social-typing-ind');
+      if (el) el.textContent = S.typingText;
+    });
+
+    rt.on('timer:lap_saved', () => {
+      if (S.view === 'room') loadPersonalTimerData().then(() => renderRoomTimerPanel());
+    });
+  }
+
+  async function refreshNotifBadge() {
+    if (!sess()?.isOnline() || !sess()?.getUser()) {
+      const dot = document.getElementById('v4-notif-dot');
+      if (dot) dot.style.display = 'none';
+      return;
+    }
+    try {
+      const r = await api.notifications();
+      S.unreadNotifs = r.unreadCount || 0;
+      const dot = document.getElementById('v4-notif-dot');
+      if (dot) dot.style.display = S.unreadNotifs > 0 ? 'block' : 'none';
+    } catch (_) {}
+  }
+
+  // ---- NOTIFICATIONS MODAL ----
+  async function openNotifications() {
+    if (!sess()?.isOnline() || !sess()?.getUser()) return sess()?.openAuth('login');
+    try {
+      const r = await api.notifications();
+      const list = r.notifications || [];
+      S.unreadNotifs = r.unreadCount || 0;
+      const dot = document.getElementById('v4-notif-dot');
+      if (dot) dot.style.display = S.unreadNotifs > 0 ? 'block' : 'none';
+
+      openSocialModal(
+        `Notifications (${S.unreadNotifs} unread)`,
+        `<div class="stack" style="gap:8px">
+          ${list.length === 0 ? `<div style="color:var(--text-muted);font-size:13px;padding:12px 0;text-align:center">No notifications yet.</div>` : list.map(n => `
+            <div class="between" style="padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:${n.readAt ? 'var(--surface)' : 'var(--accent-soft)'};gap:10px;flex-wrap:wrap">
+              <div style="min-width:0;flex:1">
+                <strong style="font-size:13px">${esc(n.title)}</strong>
+                <div style="font-size:12.5px;color:var(--text-secondary)">${esc(n.body)}</div>
+                <div style="font-size:11px;color:var(--text-muted)">${esc(fmtTime(n.createdAt))} · ${esc(n.type)}</div>
+              </div>
+              <div class="row-wrap" style="gap:6px">
+                ${n.type === 'room_invite' && n.payloadJson?.roomId ? `<button class="btn btn-sm btn-primary" data-social="accept-invite-notif" data-room="${esc(n.payloadJson.roomId)}">Join Room</button>` : ''}
+                ${n.type === 'friend_request' ? `<button class="btn btn-sm btn-primary" data-social="open" data-view="friends">View</button>` : ''}
+                ${!n.readAt ? `<button class="btn btn-sm" data-social="mark-notif-read" data-id="${esc(n.id)}">Read</button>` : ''}
+              </div>
+            </div>`).join('')}
+        </div>`,
+        `${S.unreadNotifs > 0 ? `<button class="btn btn-sm" data-social="mark-all-notifs">Mark all read</button>` : ''}<button class="btn btn-primary btn-sm" data-social="close-modal">Close</button>`
+      );
+    } catch (err) {
+      toast(err.message, true);
+    }
+  }
+
+  // ---- STICKER HELPERS ----
+  async function ensureStickersLoaded() {
+    if (S.stickerData.packs.length) return;
+    try {
+      const r = await api.stickerPacks();
+      S.stickerData = { packs: r.packs || [], favorites: r.favorites || [], recents: r.recents || [] };
+    } catch (_) {}
+  }
+
+  function renderStickerPickerHtml() {
+    if (!S.showStickerPicker) return '';
+    const packs = S.stickerData.packs || [];
+    const favIds = new Set((S.stickerData.favorites || []).map(s => s.id));
+    let items = [];
+    if (S.stickerPackTab === 'favorites') items = S.stickerData.favorites || [];
+    else if (S.stickerPackTab === 'recents') items = S.stickerData.recents || [];
+    else if (S.stickerPackTab === 'all') items = packs.flatMap(p => p.stickers || []);
+    else items = (packs.find(p => p.id === S.stickerPackTab)?.stickers) || [];
+
+    return `
+      <div class="card" style="padding:10px;border-top:1px solid var(--border);border-radius:0;background:var(--surface)">
+        <div class="row-wrap" style="gap:4px;margin-bottom:8px">
+          <button class="btn btn-sm ${S.stickerPackTab === 'all' ? 'btn-primary' : ''}" data-social="sticker-tab" data-tab="all">All</button>
+          <button class="btn btn-sm ${S.stickerPackTab === 'favorites' ? 'btn-primary' : ''}" data-social="sticker-tab" data-tab="favorites">Favs</button>
+          <button class="btn btn-sm ${S.stickerPackTab === 'recents' ? 'btn-primary' : ''}" data-social="sticker-tab" data-tab="recents">Recent</button>
+          ${packs.map(p => `<button class="btn btn-sm ${S.stickerPackTab === p.id ? 'btn-primary' : ''}" data-social="sticker-tab" data-tab="${esc(p.id)}">${esc(p.name)}</button>`).join('')}
+        </div>
+        ${items.length === 0
+          ? `<div style="font-size:12px;color:var(--text-muted);padding:10px 0">No stickers in this tab yet. Run <code>node ../prisma/seed.js</code> if packs are empty.</div>`
+          : `<div class="sticker-grid" style="max-height:190px;overflow-y:auto">
+              ${items.map(st => `
+                <div style="position:relative">
+                  <button type="button" class="sticker-tile" style="width:100%" data-social="send-sticker" data-sticker-id="${esc(st.id)}" title="${esc(st.label)}">
+                    ${safeSvg(st.svgContent)}
+                  </button>
+                  <button type="button" data-social="fav-sticker" data-sticker-id="${esc(st.id)}" title="Toggle favorite" style="position:absolute;top:2px;right:2px;border:none;background:transparent;cursor:pointer;font-size:12px;color:${favIds.has(st.id) ? 'var(--warn)' : 'var(--text-muted)'}">${favIds.has(st.id) ? '★' : '☆'}</button>
+                </div>`).join('')}
+            </div>`}
+      </div>`;
+  }
+
+  function renderMessageBubble(m, opts = {}) {
+    const meId = sess()?.getUser()?.id;
+    const mine = m.senderId === meId;
+    const canMod = opts.canMod || false;
+    const rxMap = {};
+    for (const r of (m.reactions || [])) {
+      rxMap[r.emoji] = rxMap[r.emoji] || { count: 0, mine: false };
+      rxMap[r.emoji].count++;
+      if (r.userId === meId) rxMap[r.emoji].mine = true;
+    }
+    const rxHtml = Object.entries(rxMap).map(([em, info]) =>
+      `<button type="button" class="badge" style="cursor:pointer;border:1px solid ${info.mine ? 'var(--accent-border)' : 'var(--border)'};background:${info.mine ? 'var(--accent-soft)' : 'var(--surface)'}" data-social="react-msg" data-id="${esc(m.id)}" data-emoji="${esc(em)}">${esc(em)} ${info.count}</button>`
+    ).join('');
+
+    return `
+      <div class="chat-msg ${mine ? 'mine' : ''}" data-msg-id="${esc(m.id)}">
+        <span class="avatar" style="width:28px;height:28px;font-size:11px;flex-shrink:0">${esc(initials(m.sender?.name || '?'))}</span>
+        <div class="chat-bubble">
+          <div class="between" style="gap:8px;font-size:11px;color:var(--text-muted);margin-bottom:2px">
+            <strong>${esc(m.sender?.profile?.displayName || m.sender?.name || 'Member')}</strong>
+            <span>${m.pinned ? '📌 ' : ''}${esc(fmtTime(m.createdAt))}${m.editedAt ? ' · edited' : ''}</span>
+          </div>
+          ${m.replyToId ? `<div style="font-size:11px;color:var(--text-muted);border-left:2px solid var(--accent);padding-left:6px;margin-bottom:4px">Replying to message</div>` : ''}
+          ${m.sticker ? `<div class="sticker-msg" title="${esc(m.sticker.label)}">${safeSvg(m.sticker.svgContent)}</div>` : ''}
+          ${m.body ? `<div style="white-space:pre-wrap;word-break:break-word">${esc(m.body)}</div>` : ''}
+          <div class="row-wrap" style="gap:4px;margin-top:6px;align-items:center">
+            ${rxHtml}
+            <button type="button" class="btn btn-ghost btn-sm" style="padding:1px 5px;font-size:11px" data-social="react-msg" data-id="${esc(m.id)}" data-emoji="🔥" title="React 🔥">🔥</button>
+            <button type="button" class="btn btn-ghost btn-sm" style="padding:1px 5px;font-size:11px" data-social="react-msg" data-id="${esc(m.id)}" data-emoji="👍" title="React 👍">👍</button>
+            <button type="button" class="btn btn-ghost btn-sm" style="padding:1px 5px;font-size:11px" data-social="reply-msg" data-id="${esc(m.id)}" data-sender="${esc(m.sender?.name || '')}">Reply</button>
+            ${opts.isRoom && canMod ? `<button type="button" class="btn btn-ghost btn-sm" style="padding:1px 5px;font-size:11px" data-social="pin-msg" data-id="${esc(m.id)}" data-pinned="${m.pinned ? '0' : '1'}">${m.pinned ? 'Unpin' : 'Pin'}</button>` : ''}
+            ${mine && m.body ? `<button type="button" class="btn btn-ghost btn-sm" style="padding:1px 5px;font-size:11px" data-social="edit-msg" data-id="${esc(m.id)}">Edit</button>` : ''}
+            ${(mine || (opts.isRoom && canMod)) ? `<button type="button" class="btn btn-ghost btn-sm" style="padding:1px 5px;font-size:11px;color:var(--bad)" data-social="del-msg" data-id="${esc(m.id)}">Del</button>` : ''}
+          </div>
+        </div>
+      </div>`;
+  }
+
+  // ---- VIEW 1: FRIENDS ----
+  async function loadFriends() {
+    S.view = 'friends';
+    setActiveNav('friends');
+    stopTicker();
+    if (!renderAuthGate('Friends')) return;
+    setHeader('Friends', 'Search by StudyOS ID (SOS-XXXXXX) or @username');
+    try {
+      S.friendsData = await api.friends();
+      renderFriends();
+    } catch (err) {
+      renderMain(`<div class="notice warn"><span>${esc(err.message)}</span></div>`);
+    }
+  }
+
+  function renderFriends() {
+    const { friends = [], incoming = [], outgoing = [], blocked = [] } = S.friendsData;
+    renderMain(`
+      <div class="stack" style="gap:16px">
+        <div class="card" style="padding:16px">
+          <div style="font-weight:600;margin-bottom:8px">Find Aspirants by StudyOS ID or @username</div>
+          <form id="social-friend-search-form" class="row-wrap" style="gap:8px">
+            <input class="input" name="q" value="${esc(S.searchQuery)}" placeholder="e.g. SOS-AB12CD or @diya_neet" style="flex:1;min-width:220px" required>
+            <button type="submit" class="btn btn-primary">Search</button>
+          </form>
+          ${S.searchResults.length > 0 ? `
+            <div class="participant-grid" style="margin-top:12px">
+              ${S.searchResults.map(u => `
+                <div class="participant-card">
+                  <div class="between">
+                    <div style="display:flex;align-items:center;gap:8px">
+                      <span class="avatar">${esc(initials(u.displayName))}</span>
+                      <div>
+                        <strong style="font-size:13px">${esc(u.displayName)}</strong>
+                        <div style="font-size:11.5px;color:var(--text-muted)">@${esc(u.username || 'user')} · <span class="mono">${esc(u.studyOsId)}</span></div>
+                      </div>
+                    </div>
+                    <span class="presence-dot ${u.isOnline ? 'online' : ''}"></span>
+                  </div>
+                  <div class="row-wrap" style="gap:6px">
+                    <button class="btn btn-sm btn-primary" data-social="send-friend-req" data-target="${esc(u.studyOsId)}">Add Friend</button>
+                    <button class="btn btn-sm" data-social="view-profile" data-id="${esc(u.studyOsId)}">Profile</button>
+                  </div>
+                </div>`).join('')}
+            </div>` : (S.searchQuery ? `<div style="margin-top:10px;font-size:12.5px;color:var(--text-muted)">No matching users found for "${esc(S.searchQuery)}".</div>` : '')}
+        </div>
+
+        ${incoming.length ? `
+          <div class="card" style="padding:16px">
+            <div style="font-weight:600;margin-bottom:10px">Incoming Friend Requests (${incoming.length})</div>
+            <div class="stack" style="gap:8px">
+              ${incoming.map(r => `
+                <div class="between" style="padding:10px;border:1px solid var(--border);border-radius:10px;flex-wrap:wrap;gap:8px">
+                  <div>
+                    <strong>${esc(r.sender?.profile?.displayName || r.sender?.name)}</strong>
+                    <span style="font-size:12px;color:var(--text-muted)"> @${esc(r.sender?.username || '')} · <span class="mono">${esc(r.sender?.studyOsId)}</span></span>
+                  </div>
+                  <div class="row-wrap" style="gap:6px">
+                    <button class="btn btn-sm btn-primary" data-social="resp-friend-req" data-id="${esc(r.id)}" data-act="accept">Accept</button>
+                    <button class="btn btn-sm" data-social="resp-friend-req" data-id="${esc(r.id)}" data-act="reject">Reject</button>
+                  </div>
+                </div>`).join('')}
+            </div>
+          </div>` : ''}
+
+        <div class="card" style="padding:16px">
+          <div style="font-weight:600;margin-bottom:10px">My Friends (${friends.length})</div>
+          ${friends.length === 0 ? `<div style="color:var(--text-muted);font-size:13px">No friends yet. Search by StudyOS ID above to connect.</div>` : `
+            <div class="participant-grid">
+              ${friends.map(f => `
+                <div class="participant-card">
+                  <div class="between">
+                    <div style="display:flex;align-items:center;gap:8px;min-width:0">
+                      <span class="avatar">${esc(initials(f.profile?.displayName || f.name))}</span>
+                      <div style="min-width:0">
+                        <strong style="font-size:13.5px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(f.profile?.displayName || f.name)}</strong>
+                        <div style="font-size:11.5px;color:var(--text-muted)">@${esc(f.username || '')} · <span class="mono">${esc(f.studyOsId)}</span></div>
+                      </div>
+                    </div>
+                    <span class="presence-dot ${f.isOnline ? 'online' : ''}" title="${f.isOnline ? 'Online' : 'Offline'}"></span>
+                  </div>
+                  <div class="row-wrap" style="gap:6px">
+                    <button class="btn btn-sm btn-primary" data-social="view-profile" data-id="${esc(f.studyOsId)}">Activity</button>
+                    <button class="btn btn-sm" data-social="open-dm" data-uid="${esc(f.id)}">Message</button>
+                    <button class="btn btn-sm" data-social="remove-friend" data-uid="${esc(f.id)}">Remove</button>
+                    <button class="btn btn-sm btn-ghost" style="color:var(--bad)" data-social="block-user" data-uid="${esc(f.id)}">Block</button>
+                  </div>
+                </div>`).join('')}
+            </div>`}
+        </div>
+
+        ${outgoing.length ? `
+          <div class="card" style="padding:16px">
+            <div style="font-weight:600;margin-bottom:8px">Sent Requests (${outgoing.length})</div>
+            ${outgoing.map(r => `
+              <div class="between" style="padding:8px 0;border-bottom:1px solid var(--border)">
+                <span style="font-size:13px">${esc(r.receiver?.profile?.displayName || r.receiver?.name)} <span class="mono" style="color:var(--text-muted)">(${esc(r.receiver?.studyOsId)})</span></span>
+                <button class="btn btn-sm" data-social="resp-friend-req" data-id="${esc(r.id)}" data-act="cancel">Cancel</button>
+              </div>`).join('')}
+          </div>` : ''}
+
+        ${blocked.length ? `
+          <div class="card" style="padding:16px">
+            <div style="font-weight:600;margin-bottom:8px">Blocked Users (${blocked.length})</div>
+            ${blocked.map(u => `
+              <div class="between" style="padding:8px 0;border-bottom:1px solid var(--border)">
+                <span style="font-size:13px">${esc(u.name)} (@${esc(u.username || '')} · ${esc(u.studyOsId)})</span>
+                <button class="btn btn-sm" data-social="unblock-user" data-uid="${esc(u.id)}">Unblock</button>
+              </div>`).join('')}
+          </div>` : ''}
+      </div>`);
+
+    document.getElementById('social-friend-search-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const q = new FormData(e.target).get('q');
+      S.searchQuery = String(q || '').trim();
+      try {
+        const res = await api.searchUsers(S.searchQuery);
+        S.searchResults = res.users || [];
+        renderFriends();
+      } catch (err) {
+        toast(err.message, true);
+      }
+    });
+  }
+
+  // ---- VIEW 2: FRIEND ACTIVITY PROFILE (STRICTLY PRIVACY-FILTERED) ----
+  async function openFriendProfile(identifier) {
+    S.view = 'friend-profile';
+    setActiveNav('friends');
+    stopTicker();
+    if (!renderAuthGate('Friend Profile')) return;
+    try {
+      const r = await api.getProfile(identifier);
+      const p = r.profile;
+      S.friendProfile = p;
+      setHeader(p.displayName, `@${p.username || 'user'} · ${p.studyOsId}`);
+
+      if (p.limited) {
+        renderMain(`
+          <div class="card" style="max-width:560px;margin:16px auto;padding:20px">
+            <button class="btn btn-sm" data-social="open" data-view="friends" style="margin-bottom:12px">← Back to Friends</button>
+            <h2 style="margin:0 0 6px">${esc(p.displayName)}</h2>
+            <div style="font-size:12.5px;color:var(--text-muted);margin-bottom:12px">@${esc(p.username || '')} · <span class="mono">${esc(p.studyOsId)}</span></div>
+            <div class="notice info"><span>This profile is visible to friends only. Send a friend request to view their shared study activity.</span></div>
+            <button class="btn btn-primary" style="margin-top:12px" data-social="send-friend-req" data-target="${esc(p.studyOsId)}">Send Friend Request</button>
+          </div>`);
+        return;
+      }
+
+      const a = p.activity || {};
+      const hasStudy = a.todayStudyMinutes !== undefined;
+      const hasGoal = a.dailyGoalMinutes !== undefined;
+      const studyM = Number(a.todayStudyMinutes) || 0;
+      const breakM = Number(a.trackedBreakMinutes) || 0;
+      const totalBar = Math.max(1, studyM + breakM);
+      const studyPct = Math.round((studyM / totalBar) * 100);
+      const breakPct = 100 - studyPct;
+
+      renderMain(`
+        <div class="stack" style="gap:16px">
+          <div class="between" style="flex-wrap:wrap;gap:8px">
+            <button class="btn btn-sm" data-social="open" data-view="friends">← Back to Friends</button>
+            <span class="badge ${p.isOnline ? 'badge-ok' : ''}">${p.isOnline ? 'Online' : 'Offline'}</span>
+          </div>
+
+          <div class="card" style="padding:18px">
+            <div class="between" style="flex-wrap:wrap;gap:12px">
+              <div style="display:flex;align-items:center;gap:12px">
+                <span class="avatar" style="width:46px;height:46px;font-size:17px">${esc(initials(p.displayName))}</span>
+                <div>
+                  <h2 style="margin:0">${esc(p.displayName)}</h2>
+                  <div style="font-size:12.5px;color:var(--text-muted)">@${esc(p.username || '')} · <span class="mono">${esc(p.studyOsId)}</span></div>
+                  ${p.bio ? `<p style="margin:6px 0 0;font-size:13px;color:var(--text-secondary)">${esc(p.bio)}</p>` : ''}
+                </div>
+              </div>
+              <div class="row-wrap" style="gap:6px">
+                ${p.examTrackIds ? p.examTrackIds.map(t => `<span class="badge badge-accent">${esc(t)}</span>`).join('') : '<span class="badge">Exam tracks private</span>'}
+                ${p.targetYear ? `<span class="badge">${esc(p.targetYear)}</span>` : ''}
+              </div>
+            </div>
+            ${p.xp ? `<div style="margin-top:12px;font-size:13px"><strong>Level ${esc(p.xp.level)}</strong> · <span class="mono">${esc(p.xp.available)} XP</span></div>` : ''}
+          </div>
+
+          <div class="notice info">
+            <span>Only activity this user chose to share is displayed. Hidden fields are omitted by the backend.</span>
+          </div>
+
+          <div class="participant-grid">
+            <div class="card" style="padding:14px">
+              <div style="font-size:12px;color:var(--text-muted)">Today's Study Time</div>
+              <strong style="font-size:22px">${hasStudy ? esc(fmtMin(studyM)) : 'Private'}</strong>
+              ${hasStudy ? `<div style="font-size:12px;color:var(--text-muted);margin-top:4px">Tracked break: ${esc(fmtMin(breakM))} · Streak: ${esc(a.streak || 0)}d</div>` : ''}
+            </div>
+            <div class="card" style="padding:14px">
+              <div style="font-size:12px;color:var(--text-muted)">Daily Goal Progress</div>
+              <strong style="font-size:22px">${hasGoal ? `${esc(a.goalProgressPct)}%` : 'Private'}</strong>
+              ${hasGoal ? `<div style="font-size:12px;color:var(--text-muted);margin-top:4px">${esc(fmtMin(a.dailyGoalMinutes))} goal · ${esc(a.tasksCompleted)}/${esc(a.tasksTotal)} tasks</div>` : ''}
+            </div>
+            ${a.currentTimer ? `
+              <div class="card" style="padding:14px;border-color:var(--accent-border)">
+                <div style="font-size:12px;color:var(--accent)">Live Focus Timer (${esc(a.currentTimer.status)})</div>
+                <strong class="mono" style="font-size:22px" data-live-timer data-status="${esc(a.currentTimer.status)}" data-acc="${esc(a.currentTimer.accumulatedSec || 0)}" data-started="${esc(a.currentTimer.startedAt || '')}">00:00:00</strong>
+                <div style="font-size:12px;color:var(--text-muted);margin-top:2px">${esc(a.currentTimer.subject || 'Studying')}</div>
+              </div>` : ''}
+          </div>
+
+          ${hasStudy ? `
+            <div class="card" style="padding:16px">
+              <div style="font-weight:600;margin-bottom:8px">Study vs. Tracked Break Time (Today)</div>
+              <div style="display:flex;height:18px;border-radius:9px;overflow:hidden;border:1px solid var(--border);background:var(--surface-subtle)">
+                <div style="width:${studyPct}%;background:var(--accent)" title="Study: ${fmtMin(studyM)}"></div>
+                <div style="width:${breakPct}%;background:var(--ok)" title="Tracked break: ${fmtMin(breakM)}"></div>
+              </div>
+              <div class="row-wrap" style="gap:16px;font-size:12px;color:var(--text-secondary);margin-top:8px">
+                <span>■ Study: <strong>${esc(fmtMin(studyM))}</strong></span>
+                <span>■ Tracked Break: <strong>${esc(fmtMin(breakM))}</strong></span>
+                <span style="color:var(--text-muted)">Untracked time is never counted as wasted time.</span>
+              </div>
+            </div>` : ''}
+
+          <div class="room-layout">
+            <div class="card" style="padding:16px">
+              <div style="font-weight:600;margin-bottom:8px">Subject Breakdown</div>
+              ${a.subjectBreakdown
+                ? (Object.keys(a.subjectBreakdown).length === 0 ? `<div style="font-size:13px;color:var(--text-muted)">No sessions logged today.</div>`
+                  : Object.entries(a.subjectBreakdown).map(([name, m]) => `
+                    <div class="between" style="padding:6px 0;border-bottom:1px solid var(--border);font-size:13px">
+                      <span>${esc(name)}</span><strong class="mono">${esc(fmtMin(m))}</strong>
+                    </div>`).join(''))
+                : `<div style="font-size:12.5px;color:var(--text-muted)">Hidden by privacy settings.</div>`}
+            </div>
+
+            <div class="card" style="padding:16px">
+              <div style="font-weight:600;margin-bottom:8px">Shared Habits</div>
+              ${a.habits
+                ? (a.habits.length === 0 ? `<div style="font-size:13px;color:var(--text-muted)">No shared habits today.</div>`
+                  : a.habits.map(h => `
+                    <div class="between" style="padding:6px 0;border-bottom:1px solid var(--border);font-size:13px">
+                      <span>${h.done ? '✓ ' : '○ '}${esc(h.name)}</span>
+                      <span class="mono" style="color:var(--text-muted)">${esc(h.value)}/${esc(h.target)} ${esc(h.unit)}</span>
+                    </div>`).join(''))
+                : `<div style="font-size:12.5px;color:var(--text-muted)">Hidden by privacy settings.</div>`}
+            </div>
+          </div>
+
+          <div class="card" style="padding:16px">
+            <div style="font-weight:600;margin-bottom:8px">Activity Timeline</div>
+            ${a.timeline
+              ? (a.timeline.length === 0 ? `<div style="font-size:13px;color:var(--text-muted)">No sessions today.</div>`
+                : a.timeline.map(t => `<div style="padding:6px 0;border-bottom:1px solid var(--border);font-size:13px"><span class="mono" style="color:var(--text-muted)">${esc(fmtTime(t.time))}</span> — ${esc(t.subject)} (${esc(t.activity)} · <strong>${esc(fmtMin(t.minutes))}</strong>)</div>`).join(''))
+              : `<div style="font-size:12.5px;color:var(--text-muted)">Hidden by privacy settings.</div>`}
+          </div>
+        </div>`);
+      startTicker();
+    } catch (err) {
+      renderMain(`<div class="notice warn"><span>${esc(err.message)}</span></div><button class="btn" style="margin-top:10px" data-social="open" data-view="friends">Back to Friends</button>`);
+    }
+  }
+
+  // ---- VIEW 3: STUDY ROOMS LIST ----
+  async function loadRooms() {
+    S.view = 'rooms';
+    if (S.roomId) { rt?.emit('room:leave', { roomId: S.roomId }); S.roomId = null; }
+    setActiveNav('rooms');
+    stopTicker();
+    if (!renderAuthGate('Study Rooms')) return;
+    setHeader('Study Rooms', 'Study together with synced Focus Center timers, live chat & SVG stickers');
+    try {
+      const [rr, ir, fr] = await Promise.all([
+        api.rooms(),
+        api.roomInvitations().catch(() => ({ invitations: [] })),
+        api.friends().catch(() => ({ friends: [] }))
+      ]);
+      S.rooms = rr.rooms || [];
+      S.roomInvites = ir.invitations || [];
+      S.friendsData = fr;
+      renderRoomsList();
+    } catch (err) {
+      renderMain(`<div class="notice warn"><span>${esc(err.message)}</span></div>`);
+    }
+  }
+
+  function renderRoomsList() {
+    const meId = sess()?.getUser()?.id;
+    renderMain(`
+      <div class="stack" style="gap:16px">
+        ${S.roomInvites.length ? `
+          <div class="card" style="padding:16px;border-color:var(--accent-border)">
+            <div style="font-weight:600;margin-bottom:8px">Pending Room Invitations (${S.roomInvites.length})</div>
+            <div class="stack" style="gap:8px">
+              ${S.roomInvites.map(inv => `
+                <div class="between" style="padding:10px;border:1px solid var(--border);border-radius:10px;flex-wrap:wrap;gap:8px">
+                  <div>
+                    <strong>${esc(inv.room?.name || 'Study Room')}</strong>
+                    <div style="font-size:12px;color:var(--text-muted)">Invited by ${esc(inv.inviter?.profile?.displayName || inv.inviter?.name)} (@${esc(inv.inviter?.username || '')}) · ${esc(inv.room?.visibility || 'private')}</div>
+                  </div>
+                  <div class="row-wrap" style="gap:6px">
+                    <button class="btn btn-sm btn-primary" data-social="join-room" data-room="${esc(inv.roomId)}">Accept &amp; Join</button>
+                    <button class="btn btn-sm" data-social="reject-invite" data-invite="${esc(inv.id)}">Decline</button>
+                  </div>
+                </div>`).join('')}
+            </div>
+          </div>` : ''}
+
+        <div class="between" style="flex-wrap:wrap;gap:8px">
+          <div style="font-size:13.5px;color:var(--text-secondary)">Your rooms &amp; public rooms (${S.rooms.length})</div>
+          <button class="btn btn-primary" data-social="open-create-room">+ Create Study Room</button>
+        </div>
+
+        ${S.rooms.length === 0 ? `
+          <div class="card" style="padding:24px;text-align:center;color:var(--text-muted)">
+            No active study rooms yet. Create a private room and invite your friends!
+          </div>` : `
+          <div class="participant-grid">
+            ${S.rooms.map(rm => {
+              const isMember = (rm.members || []).some(m => m.userId === meId);
+              return `
+                <div class="participant-card">
+                  <div class="between">
+                    <strong style="font-size:14.5px">${esc(rm.name)}</strong>
+                    <span class="badge ${rm.visibility === 'public' ? 'badge-ok' : 'badge-accent'}">${esc(rm.visibility)}</span>
+                  </div>
+                  ${rm.description ? `<div style="font-size:12.5px;color:var(--text-secondary)">${esc(rm.description)}</div>` : ''}
+                  <div style="font-size:12px;color:var(--text-muted)">${(rm.members || []).length}/${esc(rm.maxParticipants)} members${rm.inviteOnly ? ' · invite-only' : ''}</div>
+                  <div class="row-wrap" style="gap:6px">
+                    <button class="btn btn-sm btn-primary" data-social="${isMember ? 'enter-room' : 'join-room'}" data-room="${esc(rm.id)}" data-has-pw="${rm.passwordHash ? '1' : '0'}">${isMember ? 'Open Room' : 'Join Room'}</button>
+                  </div>
+                </div>`;
+            }).join('')}
+          </div>`}
+      </div>`);
+  }
+
+  function openCreateRoomModal() {
+    openSocialModal(
+      'Create Study Room',
+      `<form id="social-create-room-form" class="stack" style="gap:12px">
+        <div class="field"><label>Room name</label><input class="input" name="name" placeholder="e.g. JEE & NEET Grind" required></div>
+        <div class="field"><label>Description</label><input class="input" name="description" placeholder="Optional study goal"></div>
+        <div class="form-grid">
+          <div class="field"><label>Visibility</label>
+            <select class="select" name="visibility"><option value="private">Private</option><option value="public">Public</option></select>
+          </div>
+          <div class="field"><label>Max participants</label><input class="input mono" type="number" name="maxParticipants" min="2" max="50" value="8"></div>
+          <div class="field"><label>Optional password</label><input class="input" type="password" name="password" placeholder="Leave blank for none"></div>
+          <div class="field"><label>Room duration (min)</label><input class="input mono" type="number" name="durationMin" placeholder="Optional"></div>
+        </div>
+        <label style="display:flex;align-items:center;gap:8px;font-size:13px"><input type="checkbox" name="inviteOnly" checked> Invite-only mode</label>
+        <div class="row-wrap" style="justify-content:flex-end;gap:8px">
+          <button type="button" class="btn" data-social="close-modal">Cancel</button>
+          <button type="submit" class="btn btn-primary">Create Room</button>
+        </div>
+      </form>`
+    );
+
+    document.getElementById('social-create-room-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      try {
+        const res = await api.createRoom({
+          name: String(fd.get('name')).trim(),
+          description: String(fd.get('description') || '').trim(),
+          visibility: String(fd.get('visibility')),
+          inviteOnly: Boolean(fd.get('inviteOnly')),
+          password: String(fd.get('password') || '') || undefined,
+          maxParticipants: Number(fd.get('maxParticipants')) || 8,
+          durationMin: fd.get('durationMin') ? Number(fd.get('durationMin')) : undefined
+        });
+        closeSocialModal();
+        toast('Study room created!');
+        openRoom(res.room.id);
+      } catch (err) {
+        toast(err.message, true);
+      }
+    });
+  }
+
+  // ---- VIEW 4: LIVE STUDY ROOM ----
+  async function loadPersonalTimerData() {
+    const wid = sess()?.getWorkspaceId();
+    if (!wid) return;
+    try {
+      const [subRes, chRes, tmRes, lapRes] = await Promise.all([
+        api.subjects(wid).catch(() => ({ subjects: [] })),
+        api.chapters(wid).catch(() => ({ chapters: [] })),
+        api.activeTimer(wid).catch(() => ({ timer: null })),
+        api.pendingLaps(wid).catch(() => ({ laps: [] }))
+      ]);
+      S.mySubjects = (subRes.subjects || []).filter(s => !s.archived);
+      S.myChapters = chRes.chapters || [];
+      S.activeTimer = tmRes.timer || null;
+      S.pendingLaps = lapRes.laps || [];
+    } catch (_) {}
+  }
+
+  async function openRoom(roomId) {
+    S.view = 'room';
+    S.roomId = roomId;
+    S.replyTo = null;
+    S.editingMsgId = null;
+    S.showStickerPicker = false;
+    S.stickerTarget = 'room';
+    setActiveNav('rooms');
+    if (!renderAuthGate('Study Room')) return;
+
+    try {
+      await ensureStickersLoaded();
+      const [rr, mr, fr] = await Promise.all([
+        api.rooms(),
+        api.roomMessages(roomId, 60),
+        api.friends().catch(() => ({ friends: [] }))
+      ]);
+      S.rooms = rr.rooms || [];
+      S.roomData = S.rooms.find(r => r.id === roomId) || null;
+      S.roomMessages = mr.messages || [];
+      S.friendsData = fr;
+      await loadPersonalTimerData();
+
+      if (!S.roomData) {
+        renderMain(`<div class="notice warn"><span>Room not found or access denied.</span></div><button class="btn" data-social="open" data-view="rooms">Back to Rooms</button>`);
+        return;
+      }
+
+      rt?.emit('room:join', { roomId });
+      setHeader(S.roomData.name, `${S.roomData.visibility} room · ${(S.roomData.members || []).length}/${S.roomData.maxParticipants} participants`);
+      renderRoomScreen();
+      startTicker();
+    } catch (err) {
+      toast(err.message, true);
+      loadRooms();
+    }
+  }
+
+  function roomMemberRole(room, userId) {
+    return room?.members?.find(m => m.userId === userId)?.role || 'member';
+  }
+
+  function renderRoomParticipants() {
+    const grid = document.getElementById('social-room-participants');
+    if (!grid || !S.roomData) return;
+    const meId = sess()?.getUser()?.id;
+    const myRole = roomMemberRole(S.roomData, meId);
+    const isOwner = myRole === 'owner';
+    const isMod = isOwner || myRole === 'moderator';
+
+    grid.innerHTML = (S.roomData.members || []).map(m => {
+      const u = m.user || {};
+      const st = m.timerStatus || 'idle';
+      return `
+        <div class="participant-card ${st === 'studying' ? 'studying' : st === 'break' ? 'break' : ''}">
+          <div class="between">
+            <div style="display:flex;align-items:center;gap:8px;min-width:0">
+              <span class="avatar">${esc(initials(u.profile?.displayName || u.name))}</span>
+              <div style="min-width:0">
+                <strong style="font-size:13px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(u.profile?.displayName || u.name)}</strong>
+                <div style="font-size:11px;color:var(--text-muted)">${esc(m.role)} · ${u.isOnline ? 'online' : 'away'}</div>
+              </div>
+            </div>
+            <span class="badge ${st === 'studying' ? 'badge-accent' : st === 'break' ? 'badge-ok' : ''}">${esc(st)}</span>
+          </div>
+          <div class="mono" style="font-size:20px;font-weight:700" data-live-timer data-status="${esc(st)}" data-acc="${esc(m.accumulatedSec || 0)}" data-started="${esc(m.timerStartedAt || '')}">00:00:00</div>
+          <div style="font-size:12px;color:var(--text-secondary)">${esc(m.currentSubject || 'Idle')}${m.currentActivity ? ` · ${esc(m.currentActivity)}` : ''}</div>
+          ${isMod && m.userId !== meId && m.role !== 'owner' ? `
+            <div class="row-wrap" style="gap:4px">
+              ${isOwner ? `<button class="btn btn-sm" data-social="room-role" data-uid="${esc(m.userId)}" data-role="${m.role === 'moderator' ? 'member' : 'moderator'}">${m.role === 'moderator' ? 'Demote' : 'Make Mod'}</button>` : ''}
+              <button class="btn btn-sm btn-ghost" style="color:var(--bad)" data-social="room-kick" data-uid="${esc(m.userId)}">Remove</button>
+            </div>` : ''}
+        </div>`;
+    }).join('');
+  }
+
+  function renderRoomTimerPanel() {
+    const box = document.getElementById('social-room-timer');
+    if (!box) return;
+    const t = S.activeTimer;
+    const isRunning = t && t.status === 'active';
+    const isPaused = t && t.status === 'paused';
+    const elapsed = t ? (t.elapsedSec || t.accumulatedSec || 0) : 0;
+    const started = isRunning ? (t.lastResumedAt || t.startedAt) : '';
+
+    box.innerHTML = `
+      <div class="between" style="flex-wrap:wrap;gap:8px;margin-bottom:8px">
+        <strong style="font-size:13.5px">My Linked Focus Center Timer</strong>
+        <span class="mono" style="font-size:20px;font-weight:700" data-live-timer data-status="${isRunning ? 'active' : 'paused'}" data-acc="${isRunning ? (t.accumulatedSec || 0) : elapsed}" data-started="${esc(started)}">${fmtHMS(elapsed)}</span>
+      </div>
+      <div class="row-wrap" style="gap:8px;align-items:center">
+        <select class="select" id="room-timer-subject" style="min-width:150px;flex:1">
+          ${S.mySubjects.map(s => `<option value="${esc(s.id)}" ${t?.subjectId === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}
+        </select>
+        ${!t ? `<button class="btn btn-primary btn-sm" data-social="rt-start">Start Focus</button>` : ''}
+        ${isRunning ? `<button class="btn btn-sm" data-social="rt-pause">Pause</button>` : ''}
+        ${isPaused ? `<button class="btn btn-primary btn-sm" data-social="rt-resume">Resume</button>` : ''}
+        ${t ? `<button class="btn btn-sm" data-social="rt-lap">Lap &amp; Log</button>` : ''}
+        ${t ? `<button class="btn btn-sm btn-danger" data-social="rt-finish">Finish</button>` : ''}
+      </div>
+      ${S.pendingLaps.length ? `
+        <div style="margin-top:10px;border-top:1px solid var(--border);padding-top:8px">
+          <div style="font-size:12px;font-weight:600;margin-bottom:6px">Pending Laps (${S.pendingLaps.length}) — saved to your account</div>
+          ${S.pendingLaps.map(l => `
+            <div class="between" style="font-size:12.5px;padding:4px 0;gap:6px">
+              <span>Lap #${esc(l.lapNumber)} · <strong>${esc(l.durationMin)}m</strong> (${esc(l.activity)})</span>
+              <div class="row-wrap" style="gap:4px">
+                <button class="btn btn-sm btn-primary" data-social="open-lap-modal" data-lap-id="${esc(l.id)}">Save Details</button>
+                <button class="btn btn-sm btn-ghost" style="color:var(--bad)" data-social="discard-lap" data-lap-id="${esc(l.id)}">Discard</button>
+              </div>
+            </div>`).join('')}
+        </div>` : ''}`;
+  }
+
+  function renderRoomChatFeed() {
+    const feed = document.getElementById('social-room-chat-feed');
+    if (!feed) return;
+    const meId = sess()?.getUser()?.id;
+    const canMod = ['owner', 'moderator'].includes(roomMemberRole(S.roomData, meId));
+    const q = S.roomSearch.trim().toLowerCase();
+    const list = q ? S.roomMessages.filter(m => String(m.body || '').toLowerCase().includes(q) || String(m.sender?.name || '').toLowerCase().includes(q)) : S.roomMessages;
+    feed.innerHTML = list.length === 0
+      ? `<div style="text-align:center;color:var(--text-muted);font-size:12.5px;padding:24px 0">No messages yet. Say hello or send a sticker!</div>`
+      : list.map(m => renderMessageBubble(m, { isRoom: true, canMod })).join('');
+    feed.scrollTop = feed.scrollHeight;
+  }
+
+  function renderRoomScreen() {
+    const meId = sess()?.getUser()?.id;
+    const isOwner = roomMemberRole(S.roomData, meId) === 'owner';
+    renderMain(`
+      <div class="stack" style="gap:14px">
+        <div class="between" style="flex-wrap:wrap;gap:8px">
+          <div class="row-wrap" style="gap:8px">
+            <button class="btn btn-sm" data-social="open" data-view="rooms">← All Rooms</button>
+            <span class="badge badge-accent">${esc(S.roomData.visibility)}</span>
+          </div>
+          <div class="row-wrap" style="gap:6px">
+            <button class="btn btn-sm btn-primary" data-social="open-invite-modal">Invite Friend</button>
+            <button class="btn btn-sm" data-social="leave-room">Leave Room</button>
+            ${isOwner ? `<button class="btn btn-sm btn-danger" data-social="delete-room">Delete Room</button>` : ''}
+          </div>
+        </div>
+
+        <div class="room-layout">
+          <div class="stack" style="gap:12px">
+            <div class="card" style="padding:14px" id="social-room-timer"></div>
+            <div class="participant-grid" id="social-room-participants"></div>
+          </div>
+
+          <div class="chat-box">
+            <div class="between" style="padding:10px 12px;border-bottom:1px solid var(--border);gap:8px">
+              <strong style="font-size:13.5px">Room Chat</strong>
+              <input class="input" id="room-chat-search" placeholder="Search chat…" value="${esc(S.roomSearch)}" style="max-width:160px;padding:4px 8px;font-size:12px">
+            </div>
+            <div class="chat-feed" id="social-room-chat-feed"></div>
+            <div id="social-typing-ind" style="font-size:11.5px;color:var(--text-muted);padding:0 12px;min-height:16px">${esc(S.typingText)}</div>
+            <div id="social-room-sticker-host">${S.stickerTarget === 'room' ? renderStickerPickerHtml() : ''}</div>
+            ${S.replyTo ? `<div class="between" style="padding:4px 10px;background:var(--accent-soft);font-size:11.5px"><span>Replying to ${esc(S.replyTo.sender || 'message')}</span><button class="btn btn-ghost btn-sm" data-social="cancel-reply">×</button></div>` : ''}
+            <form class="chat-input-bar" id="social-room-chat-form">
+              <button type="button" class="btn btn-sm" data-social="toggle-sticker" data-target="room" title="Stickers">Stickers</button>
+              <input class="input" name="body" placeholder="Type a message…" autocomplete="off" style="flex:1">
+              <button type="submit" class="btn btn-primary btn-sm">Send</button>
+            </form>
+          </div>
+        </div>
+      </div>`);
+
+    renderRoomTimerPanel();
+    renderRoomParticipants();
+    renderRoomChatFeed();
+
+    document.getElementById('room-chat-search')?.addEventListener('input', (e) => {
+      S.roomSearch = e.target.value;
+      renderRoomChatFeed();
+    });
+
+    const inputEl = document.querySelector('#social-room-chat-form input[name="body"]');
+    inputEl?.addEventListener('input', () => {
+      rt?.emit('chat:typing', { roomId: S.roomId, isTyping: true });
+      clearTimeout(S.typingTimeout);
+      S.typingTimeout = setTimeout(() => rt?.emit('chat:typing', { roomId: S.roomId, isTyping: false }), 1500);
+    });
+
+    document.getElementById('social-room-chat-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const body = String(new FormData(e.target).get('body') || '').trim();
+      if (!body) return;
+      try {
+        const res = await api.sendMessage({ roomId: S.roomId, body, replyToId: S.replyTo?.id || undefined });
+        if (res?.message && !S.roomMessages.some(m => m.id === res.message.id)) {
+          S.roomMessages.push(res.message);
+        }
+        e.target.reset();
+        S.replyTo = null;
+        rt?.emit('chat:typing', { roomId: S.roomId, isTyping: false });
+        renderRoomChatFeed();
+      } catch (err) {
+        toast(err.message, true);
+      }
+    });
+  }
+
+  async function syncRoomTimerBoth(payload) {
+    if (!S.roomId) return;
+    const meId = sess()?.getUser()?.id;
+    const meMember = S.roomData?.members?.find(m => m.userId === meId);
+    if (meMember) Object.assign(meMember, payload);
+    try {
+      await api.syncRoomTimer(S.roomId, payload);
+      rt?.emit('timer:sync', { roomId: S.roomId, ...payload });
+    } catch (_) {}
+  }
+
+  function openLapModal(lapId) {
+    const lap = S.pendingLaps.find(l => l.id === lapId);
+    if (!lap) return;
+    openSocialModal(
+      `Log Lap #${lap.lapNumber} · ${lap.durationMin} min`,
+      `<form id="social-lap-form" class="stack" style="gap:12px">
+        <div class="notice info"><span>Duration <strong>${esc(lap.durationMin)} minutes</strong> (${esc(fmtHMS(lap.durationSec))}) was captured automatically. Saving updates <strong>only your</strong> Daily Routine, History, Analytics, and XP.</span></div>
+        <div class="form-grid">
+          <div class="field"><label>Subject</label>
+            <select class="select" name="subjectId">
+              ${S.mySubjects.map(s => `<option value="${esc(s.id)}" ${lap.subjectId === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="field"><label>Chapter</label>
+            <select class="select" name="chapterId">
+              <option value="">None / General</option>
+              ${S.myChapters.map(c => `<option value="${esc(c.id)}" ${lap.chapterId === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="field"><label>Activity</label>
+            <select class="select" name="activity">
+              <option>Lecture</option><option>Practice</option><option>Revision</option><option>Mock Review</option><option>Drawing</option><option selected>Focus Block</option>
+            </select>
+          </div>
+          <div class="field"><label>Questions attempted</label><input class="input mono" type="number" name="questions" min="0" value="0"></div>
+          <div class="field"><label>Correct answers</label><input class="input mono" type="number" name="correct" min="0" value="0"></div>
+          <div class="field"><label>Notes</label><input class="input" name="notes" placeholder="Optional notes"></div>
+        </div>
+        <div class="row-wrap" style="justify-content:flex-end;gap:8px">
+          <button type="button" class="btn" data-social="close-modal">Save Later</button>
+          <button type="submit" class="btn btn-primary">Save to Routine &amp; XP</button>
+        </div>
+      </form>`
+    );
+
+    document.getElementById('social-lap-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const wid = sess()?.getWorkspaceId();
+      const fd = new FormData(e.target);
+      try {
+        const res = await api.saveLap(wid, lap.id, {
+          subjectId: fd.get('subjectId') || null,
+          chapterId: fd.get('chapterId') || null,
+          activity: String(fd.get('activity') || 'Focus Block'),
+          questions: Number(fd.get('questions')) || 0,
+          correct: Number(fd.get('correct')) || 0,
+          notes: String(fd.get('notes') || '')
+        });
+        closeSocialModal();
+        toast(res.deduplicated ? 'Lap already saved (no duplicate XP).' : `Saved! +${res.xpAwarded || 0} XP awarded to your account.`);
+        await loadPersonalTimerData();
+        renderRoomTimerPanel();
+      } catch (err) {
+        toast(err.message, true);
+      }
+    });
+  }
+
+  // ---- VIEW 5: MESSAGES (Direct & Group) ----
+  async function loadMessages(selectConvId = null) {
+    S.view = 'messages';
+    S.showStickerPicker = false;
+    S.stickerTarget = 'conv';
+    setActiveNav('messages');
+    stopTicker();
+    if (!renderAuthGate('Messages')) return;
+    setHeader('Messages', 'Friends-only direct chats & study group conversations');
+    try {
+      await ensureStickersLoaded();
+      const [cr, fr] = await Promise.all([api.conversations(), api.friends().catch(() => ({ friends: [] }))]);
+      S.conversations = cr.conversations || [];
+      S.friendsData = fr;
+      if (selectConvId) S.convId = selectConvId;
+      else if (!S.convId && S.conversations[0]) S.convId = S.conversations[0].id;
+      if (S.convId) {
+        const mr = await api.conversationMessages(S.convId);
+        S.convMessages = mr.messages || [];
+        rt?.emit('conv:join', { conversationId: S.convId });
+      }
+      renderMessagesScreen();
+    } catch (err) {
+      renderMain(`<div class="notice warn"><span>${esc(err.message)}</span></div>`);
+    }
+  }
+
+  function convTitle(c) {
+    if (c.type === 'group') return c.name || 'Study Group';
+    const meId = sess()?.getUser()?.id;
+    const other = (c.members || []).find(m => m.userId !== meId)?.user;
+    return other?.profile?.displayName || other?.name || 'Direct Chat';
+  }
+
+  function renderConvChatFeed() {
+    const feed = document.getElementById('social-conv-chat-feed');
+    if (!feed) return;
+    feed.innerHTML = S.convMessages.length === 0
+      ? `<div style="text-align:center;color:var(--text-muted);font-size:12.5px;padding:24px 0">No messages yet. Start chatting!</div>`
+      : S.convMessages.map(m => renderMessageBubble(m, { isRoom: false })).join('');
+    feed.scrollTop = feed.scrollHeight;
+  }
+
+  function renderMessagesScreen() {
+    const active = S.conversations.find(c => c.id === S.convId);
+    renderMain(`
+      <div class="room-layout" style="grid-template-columns:280px minmax(0,1fr)">
+        <div class="card" style="padding:12px">
+          <div class="between" style="margin-bottom:10px">
+            <strong style="font-size:13.5px">Conversations</strong>
+            <button class="btn btn-sm btn-primary" data-social="open-create-group">+ Group</button>
+          </div>
+          <div class="stack" style="gap:6px">
+            ${S.conversations.length === 0 ? `<div style="font-size:12.5px;color:var(--text-muted)">No conversations yet. Open a friend's card to message them!</div>` : S.conversations.map(c => `
+              <button type="button" class="btn ${c.id === S.convId ? 'btn-primary' : ''}" style="justify-content:space-between;text-align:left" data-social="select-conv" data-id="${esc(c.id)}">
+                <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(convTitle(c))}</span>
+                <span style="font-size:10px;opacity:0.8">${esc(c.type)}</span>
+              </button>`).join('')}
+          </div>
+        </div>
+
+        <div class="chat-box">
+          <div class="between" style="padding:10px 12px;border-bottom:1px solid var(--border)">
+            <strong style="font-size:13.5px">${active ? esc(convTitle(active)) : 'Select a conversation'}</strong>
+          </div>
+          <div class="chat-feed" id="social-conv-chat-feed"></div>
+          <div id="social-typing-ind" style="font-size:11.5px;color:var(--text-muted);padding:0 12px;min-height:16px">${esc(S.typingText)}</div>
+          <div id="social-conv-sticker-host">${S.stickerTarget === 'conv' ? renderStickerPickerHtml() : ''}</div>
+          ${active ? `
+            <form class="chat-input-bar" id="social-conv-chat-form">
+              <button type="button" class="btn btn-sm" data-social="toggle-sticker" data-target="conv">Stickers</button>
+              <input class="input" name="body" placeholder="Type a message…" autocomplete="off" style="flex:1">
+              <button type="submit" class="btn btn-primary btn-sm">Send</button>
+            </form>` : ''}
+        </div>
+      </div>`);
+
+    renderConvChatFeed();
+
+    document.getElementById('social-conv-chat-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const body = String(new FormData(e.target).get('body') || '').trim();
+      if (!body || !S.convId) return;
+      try {
+        const res = await api.sendMessage({ conversationId: S.convId, body });
+        if (res?.message && !S.convMessages.some(m => m.id === res.message.id)) {
+          S.convMessages.push(res.message);
+        }
+        e.target.reset();
+        renderConvChatFeed();
+      } catch (err) {
+        toast(err.message, true);
+      }
+    });
+  }
+
+  // ---- VIEW 6: EVENTS & BADGES ----
+  async function loadEvents() {
+    S.view = 'events';
+    setActiveNav('events');
+    stopTicker();
+    if (!renderAuthGate('Events & Badges')) return;
+    setHeader('Events & Badges', 'Verified study challenges & rewards');
+    try {
+      const r = await api.events();
+      S.events = r.events || [];
+      S.earnedBadges = r.earnedBadges || [];
+      renderMain(`
+        <div class="stack" style="gap:16px">
+          <div class="card" style="padding:16px">
+            <div style="font-weight:600;margin-bottom:10px">Active Events (${S.events.length})</div>
+            ${S.events.length === 0 ? `<div style="font-size:13px;color:var(--text-muted)">No active events yet.</div>` : `
+              <div class="participant-grid">
+                ${S.events.map(ev => `
+                  <div class="participant-card">
+                    <div style="height:6px;border-radius:4px;background:${esc(ev.bannerColor || '#1f4db8')}"></div>
+                    <strong style="font-size:14.5px">${esc(ev.name)}</strong>
+                    <div style="font-size:12.5px;color:var(--text-secondary)">${esc(ev.description || '')}</div>
+                    <div style="font-size:12px" class="mono">${esc(ev.progressValue)} / ${esc(ev.targetValue)} (${esc(ev.progressPct)}%)</div>
+                    <div style="height:8px;border-radius:4px;background:var(--surface-subtle);overflow:hidden"><div style="height:100%;width:${ev.progressPct}%;background:var(--accent)"></div></div>
+                    <div class="between" style="font-size:12px">
+                      <span class="badge badge-accent">+${esc(ev.rewardXp)} XP</span>
+                      ${ev.rewardClaimed ? `<span class="badge badge-ok">Claimed</span>` : ev.completed ? `<button class="btn btn-sm btn-primary" data-social="claim-event" data-id="${esc(ev.id)}">Claim Reward</button>` : `<span style="color:var(--text-muted)">In progress</span>`}
+                    </div>
+                  </div>`).join('')}
+              </div>`}
+          </div>
+          <div class="card" style="padding:16px">
+            <div style="font-weight:600;margin-bottom:10px">Earned Badges (${S.earnedBadges.length})</div>
+            ${S.earnedBadges.length === 0 ? `<div style="font-size:13px;color:var(--text-muted)">Complete events to earn badges.</div>` : `
+              <div class="row-wrap" style="gap:8px">${S.earnedBadges.map(b => `<span class="badge badge-ok">${esc(b.name)}</span>`).join('')}</div>`}
+          </div>
+        </div>`);
+    } catch (err) {
+      renderMain(`<div class="notice warn"><span>${esc(err.message)}</span></div>`);
+    }
+  }
+
+  // ---- VIEW 7: PROFILE & PRIVACY ----
+  async function loadMyProfile() {
+    S.view = 'profile';
+    setActiveNav('profile');
+    stopTicker();
+    if (!renderAuthGate('Profile & Privacy')) return;
+    setHeader('Profile & Privacy', 'Control your public StudyOS ID and what friends can see');
+    try {
+      const r = await api.getMyProfile();
+      S.myProfile = r.profile;
+      S.myPrivacy = r.privacy || {};
+      S.myRanking = r.rankingPreferences || {};
+      const u = r.user || sess()?.getUser() || {};
+      const pv = S.myPrivacy;
+      const toggles = [
+        ['showStudyHours', 'Share today’s study & tracked break hours'],
+        ['showDailyGoals', 'Share daily goal progress & tasks'],
+        ['showSubjectBreakdown', 'Share subject-wise breakdown'],
+        ['showHabits', 'Share public habit tracker'],
+        ['showActivityTimeline', 'Share activity timeline'],
+        ['showCurrentTimer', 'Share live active timer'],
+        ['showExamTargets', 'Share exam tracks & target year'],
+        ['showXpLevel', 'Share XP & level']
+      ];
+      renderMain(`
+        <div class="stack" style="gap:16px">
+          <div class="card" style="padding:16px">
+            <div class="between" style="flex-wrap:wrap;gap:8px">
+              <div>
+                <div style="font-size:12px;color:var(--text-muted)">Your public StudyOS ID (share with friends)</div>
+                <strong class="mono" style="font-size:22px">${esc(u.studyOsId || S.myProfile?.studyOsId)}</strong>
+                <div style="font-size:12.5px;color:var(--text-muted)">@${esc(u.username || S.myProfile?.username || 'unset')}</div>
+              </div>
+              <button class="btn" data-social="copy-id" data-id="${esc(u.studyOsId || S.myProfile?.studyOsId || '')}">Copy StudyOS ID</button>
+            </div>
+          </div>
+
+          <form id="social-profile-form" class="card stack" style="padding:16px;gap:12px">
+            <strong>Edit Profile</strong>
+            <div class="form-grid">
+              <div class="field"><label>Display name</label><input class="input" name="displayName" value="${esc(S.myProfile?.displayName || u.name || '')}"></div>
+              <div class="field"><label>Avatar URL</label><input class="input" name="avatarUrl" value="${esc(S.myProfile?.avatarUrl || '')}" placeholder="https://..."></div>
+              <div class="field span-2"><label>Bio</label><textarea class="textarea" name="bio" maxlength="300">${esc(S.myProfile?.bio || '')}</textarea></div>
+            </div>
+            <div class="row-wrap" style="justify-content:flex-end"><button type="submit" class="btn btn-primary btn-sm">Save Profile</button></div>
+          </form>
+
+          <form id="social-privacy-form" class="card stack" style="padding:16px;gap:10px">
+            <strong>Privacy Controls (Default: Private)</strong>
+            <div class="field" style="max-width:260px"><label>Profile visibility</label>
+              <select class="select" name="profileVisibility">
+                <option value="friends" ${pv.profileVisibility === 'friends' ? 'selected' : ''}>Friends only</option>
+                <option value="public" ${pv.profileVisibility === 'public' ? 'selected' : ''}>Public</option>
+                <option value="private" ${pv.profileVisibility === 'private' ? 'selected' : ''}>Private (nobody else)</option>
+              </select>
+            </div>
+            ${toggles.map(([k, label]) => `
+              <label style="display:flex;align-items:center;gap:8px;font-size:13px">
+                <input type="checkbox" name="${k}" ${pv[k] ? 'checked' : ''}> <span>${esc(label)}</span>
+              </label>`).join('')}
+            <div class="row-wrap" style="justify-content:flex-end"><button type="submit" class="btn btn-primary btn-sm">Save Privacy Settings</button></div>
+          </form>
+
+          <form id="social-ranking-form" class="card stack" style="padding:16px;gap:10px">
+            <strong>Future Rankings (Opt-In Only)</strong>
+            <label style="display:flex;align-items:center;gap:8px;font-size:13px"><input type="checkbox" name="optInFriend" ${S.myRanking.optInFriend ? 'checked' : ''}> Opt into Friends rankings</label>
+            <label style="display:flex;align-items:center;gap:8px;font-size:13px"><input type="checkbox" name="optInGlobal" ${S.myRanking.optInGlobal ? 'checked' : ''}> Opt into Global rankings</label>
+            <label style="display:flex;align-items:center;gap:8px;font-size:13px"><input type="checkbox" name="optInExam" ${S.myRanking.optInExam ? 'checked' : ''}> Opt into Exam-specific rankings</label>
+            <div class="row-wrap" style="justify-content:flex-end"><button type="submit" class="btn btn-sm">Save Ranking Prefs</button></div>
+          </form>
+        </div>`);
+
+      document.getElementById('social-profile-form')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        try {
+          await api.updateMyProfile({ displayName: fd.get('displayName'), avatarUrl: fd.get('avatarUrl'), bio: fd.get('bio') });
+          toast('Profile updated!');
+        } catch (err) { toast(err.message, true); }
+      });
+      document.getElementById('social-privacy-form')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        const body = { profileVisibility: fd.get('profileVisibility') };
+        toggles.forEach(([k]) => { body[k] = Boolean(fd.get(k)); });
+        try {
+          await api.savePrivacy(body);
+          toast('Privacy settings saved!');
+        } catch (err) { toast(err.message, true); }
+      });
+      document.getElementById('social-ranking-form')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        try {
+          await api.saveRankingPrefs({ optInFriend: Boolean(fd.get('optInFriend')), optInGlobal: Boolean(fd.get('optInGlobal')), optInExam: Boolean(fd.get('optInExam')) });
+          toast('Ranking preferences saved!');
+        } catch (err) { toast(err.message, true); }
+      });
+    } catch (err) {
+      renderMain(`<div class="notice warn"><span>${esc(err.message)}</span></div>`);
+    }
+  }
+
+  // ---- VIEW 8: ADMIN DASHBOARD ----
+  async function loadAdmin() {
+    S.view = 'admin';
+    setActiveNav('admin');
+    stopTicker();
+    if (!renderAuthGate('Admin Dashboard')) return;
+    setHeader('Admin Dashboard', 'Protected platform management & audit logs');
+    try {
+      const [st, us] = await Promise.all([api.adminStats(), api.adminUsers()]);
+      const stats = st.stats || {};
+      const logs = st.auditLogs || [];
+      const users = us.users || [];
+      renderMain(`
+        <div class="stack" style="gap:16px">
+          <div class="participant-grid">
+            <div class="card" style="padding:14px"><div style="font-size:12px;color:var(--text-muted)">Total Users</div><strong style="font-size:22px">${esc(stats.totalUsers || 0)}</strong></div>
+            <div class="card" style="padding:14px"><div style="font-size:12px;color:var(--text-muted)">Online Now</div><strong style="font-size:22px">${esc(stats.activeUsers || 0)}</strong></div>
+            <div class="card" style="padding:14px"><div style="font-size:12px;color:var(--text-muted)">Study Sessions</div><strong style="font-size:22px">${esc(stats.totalSessions || 0)}</strong></div>
+            <div class="card" style="padding:14px"><div style="font-size:12px;color:var(--text-muted)">Active Rooms</div><strong style="font-size:22px">${esc(stats.totalRooms || 0)}</strong></div>
+            <div class="card" style="padding:14px"><div style="font-size:12px;color:var(--text-muted)">Active Events</div><strong style="font-size:22px">${esc(stats.totalEvents || 0)}</strong></div>
+          </div>
+
+          <div class="room-layout">
+            <form id="social-admin-event-form" class="card stack" style="padding:16px;gap:10px">
+              <strong>Create Event</strong>
+              <input class="input" name="name" placeholder="Event name" required>
+              <input class="input" name="description" placeholder="Short description">
+              <div class="form-grid">
+                <select class="select" name="metric"><option value="study_minutes">Study minutes</option><option value="streak_days">Streak days</option><option value="chapters_completed">Chapters completed</option></select>
+                <input class="input mono" type="number" name="targetValue" placeholder="Target" min="1" required>
+                <input class="input mono" type="number" name="rewardXp" placeholder="Reward XP" value="300">
+              </div>
+              <button type="submit" class="btn btn-primary btn-sm">Publish Event</button>
+            </form>
+
+            <form id="social-admin-announce-form" class="card stack" style="padding:16px;gap:10px">
+              <strong>Broadcast Announcement</strong>
+              <input class="input" name="title" placeholder="Announcement title" required>
+              <textarea class="textarea" name="body" placeholder="Message to all StudyOS users"></textarea>
+              <button type="submit" class="btn btn-primary btn-sm">Send to All Users</button>
+            </form>
+          </div>
+
+          <div class="card" style="padding:16px;overflow-x:auto">
+            <div style="font-weight:600;margin-bottom:8px">Registered Users (${users.length})</div>
+            <table style="width:100%;border-collapse:collapse;font-size:12.5px">
+              <thead><tr style="border-bottom:1px solid var(--border);text-align:left"><th>Name</th><th>Email</th><th>StudyOS ID</th><th>Role</th><th>Status</th></tr></thead>
+              <tbody>${users.map(u => `<tr style="border-bottom:1px solid var(--border)"><td style="padding:6px 4px">${esc(u.name)}</td><td>${esc(u.email)}</td><td class="mono">${esc(u.studyOsId)}</td><td>${esc(u.role)}</td><td>${u.isOnline ? 'Online' : 'Offline'}</td></tr>`).join('')}</tbody>
+            </table>
+          </div>
+
+          <div class="card" style="padding:16px">
+            <div style="font-weight:600;margin-bottom:8px">Audit Log (${logs.length})</div>
+            ${logs.map(l => `<div style="font-size:12px;padding:4px 0;border-bottom:1px solid var(--border)"><span class="mono" style="color:var(--text-muted)">${esc(fmtTime(l.createdAt))}</span> · <strong>${esc(l.action)}</strong> by ${esc(l.admin?.name || 'Admin')}</div>`).join('')}
+          </div>
+        </div>`);
+
+      document.getElementById('social-admin-event-form')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        try {
+          await api.adminCreateEvent({ name: fd.get('name'), description: fd.get('description'), metric: fd.get('metric'), targetValue: Number(fd.get('targetValue')), rewardXp: Number(fd.get('rewardXp')) });
+          toast('Event published!');
+          loadAdmin();
+        } catch (err) { toast(err.message, true); }
+      });
+      document.getElementById('social-admin-announce-form')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        try {
+          const r = await api.adminAnnouncement({ title: fd.get('title'), body: fd.get('body') });
+          toast(`Announcement sent to ${r.sent} users.`);
+          e.target.reset();
+        } catch (err) { toast(err.message, true); }
+      });
+    } catch (err) {
+      renderMain(`<div class="notice warn"><span>${esc(err.message)}</span></div>`);
+    }
+  }
+
+  // ---- GLOBAL CLICK DELEGATION ----
+  document.addEventListener('click', async (e) => {
+    // Clear active state on social nav when user clicks a StudyOS v2 personal nav item
+    if (e.target.closest('[data-action="go"]')) {
+      S.view = null;
+      if (S.roomId) { rt?.emit('room:leave', { roomId: S.roomId }); S.roomId = null; }
+      stopTicker();
+      document.querySelectorAll('#v4-sidebar-social .nav-btn').forEach(b => b.classList.remove('active'));
+      return;
+    }
+
+    const el = e.target.closest('[data-social]');
+    if (!el) return;
+    const act = el.dataset.social;
+    if (act === 'backdrop' && e.target !== el) return;
+    if (act === 'close-modal' || act === 'backdrop') return closeSocialModal();
+    if (act === 'retry-backend') { await sess()?.refresh(); if (S.view) openSocialView(S.view); return; }
+    if (act === 'open-notifications') return openNotifications();
+    if (act === 'mark-notif-read') { await api.markNotificationRead(el.dataset.id).catch(() => {}); return openNotifications(); }
+    if (act === 'mark-all-notifs') { await api.markAllNotificationsRead().catch(() => {}); return openNotifications(); }
+    if (act === 'accept-invite-notif') { closeSocialModal(); await api.joinRoom(el.dataset.room).catch(() => {}); return openRoom(el.dataset.room); }
+    if (act === 'open') { closeSocialModal(); return openSocialView(el.dataset.view); }
+    if (act === 'copy-id') { navigator.clipboard?.writeText(el.dataset.id || ''); return toast('StudyOS ID copied!'); }
+
+    // Friends
+    if (act === 'send-friend-req') {
+      try { await api.sendFriendRequest(el.dataset.target); toast('Friend request sent!'); loadFriends(); }
+      catch (err) { toast(err.message, true); }
+      return;
+    }
+    if (act === 'resp-friend-req') {
+      try { await api.respondFriendRequest(el.dataset.id, el.dataset.act); toast(`Request ${el.dataset.act}ed.`); loadFriends(); }
+      catch (err) { toast(err.message, true); }
+      return;
+    }
+    if (act === 'remove-friend') {
+      if (!confirm('Remove this friend?')) return;
+      try { await api.removeFriend(el.dataset.uid); toast('Friend removed.'); loadFriends(); }
+      catch (err) { toast(err.message, true); }
+      return;
+    }
+    if (act === 'block-user') {
+      if (!confirm('Block this user? They will not be able to message you or view your profile.')) return;
+      try { await api.blockUser(el.dataset.uid); toast('User blocked.'); loadFriends(); }
+      catch (err) { toast(err.message, true); }
+      return;
+    }
+    if (act === 'unblock-user') {
+      try { await api.unblockUser(el.dataset.uid); toast('User unblocked.'); loadFriends(); }
+      catch (err) { toast(err.message, true); }
+      return;
+    }
+    if (act === 'view-profile') return openFriendProfile(el.dataset.id);
+    if (act === 'open-dm') {
+      try {
+        const r = await api.directConversation(el.dataset.uid);
+        return loadMessages(r.conversation.id);
+      } catch (err) { return toast(err.message, true); }
+    }
+
+    // Rooms
+    if (act === 'open-create-room') return openCreateRoomModal();
+    if (act === 'enter-room') return openRoom(el.dataset.room);
+    if (act === 'join-room') {
+      let pw;
+      if (el.dataset.hasPw === '1') {
+        pw = prompt('Enter room password:');
+        if (pw === null) return;
+      }
+      try {
+        await api.joinRoom(el.dataset.room, pw || undefined);
+        return openRoom(el.dataset.room);
+      } catch (err) { return toast(err.message, true); }
+    }
+    if (act === 'reject-invite') {
+      await api.rejectRoomInvite(el.dataset.invite).catch(() => {});
+      return loadRooms();
+    }
+    if (act === 'open-invite-modal') {
+      const friends = S.friendsData?.friends || [];
+      return openSocialModal(
+        'Invite Friends to Room',
+        friends.length === 0 ? `<div style="color:var(--text-muted);font-size:13px">Add friends first to invite them here.</div>` :
+        `<div class="stack" style="gap:8px">${friends.map(f => `
+          <div class="between" style="padding:8px 10px;border:1px solid var(--border);border-radius:8px">
+            <span><strong>${esc(f.profile?.displayName || f.name)}</strong> <span class="mono" style="font-size:11.5px;color:var(--text-muted)">${esc(f.studyOsId)}</span></span>
+            <button class="btn btn-sm btn-primary" data-social="send-room-invite" data-uid="${esc(f.id)}">Invite</button>
+          </div>`).join('')}</div>`
+      );
+    }
+    if (act === 'send-room-invite') {
+      try { await api.inviteToRoom(S.roomId, el.dataset.uid); toast('Invitation sent!'); closeSocialModal(); }
+      catch (err) { toast(err.message, true); }
+      return;
+    }
+    if (act === 'leave-room') {
+      const meId = sess()?.getUser()?.id;
+      try { await api.removeRoomMember(S.roomId, meId); rt?.emit('room:leave', { roomId: S.roomId }); toast('Left room.'); loadRooms(); }
+      catch (err) { toast(err.message, true); }
+      return;
+    }
+    if (act === 'delete-room') {
+      if (!confirm('Delete this study room for everyone?')) return;
+      try { await api.deleteRoom(S.roomId); toast('Room deleted.'); loadRooms(); }
+      catch (err) { toast(err.message, true); }
+      return;
+    }
+    if (act === 'room-role') {
+      try { await api.updateRoomRole(S.roomId, el.dataset.uid, el.dataset.role); openRoom(S.roomId); }
+      catch (err) { toast(err.message, true); }
+      return;
+    }
+    if (act === 'room-kick') {
+      if (!confirm('Remove this member from the room?')) return;
+      try { await api.removeRoomMember(S.roomId, el.dataset.uid); openRoom(S.roomId); }
+      catch (err) { toast(err.message, true); }
+      return;
+    }
+
+    // Linked Room Focus Center Timer
+    if (act === 'rt-start') {
+      const wid = sess()?.getWorkspaceId();
+      const subId = document.getElementById('room-timer-subject')?.value || null;
+      const subName = S.mySubjects.find(s => s.id === subId)?.name || 'Study';
+      try {
+        const res = await api.startTimer(wid, { clientId: `tm_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`, roomId: S.roomId, mode: 'stopwatch', subjectId: subId });
+        S.activeTimer = res.timer;
+        await syncRoomTimerBoth({ timerStatus: 'studying', currentSubject: subName, currentActivity: 'Focus Block', timerStartedAt: res.timer.lastResumedAt, accumulatedSec: 0 });
+        renderRoomTimerPanel();
+        openRoom(S.roomId);
+      } catch (err) { toast(err.message, true); }
+      return;
+    }
+    if (act === 'rt-pause' && S.activeTimer) {
+      const wid = sess()?.getWorkspaceId();
+      try {
+        const res = await api.pauseTimer(wid, S.activeTimer.id);
+        S.activeTimer = res.timer;
+        await syncRoomTimerBoth({ timerStatus: 'paused', accumulatedSec: res.timer.accumulatedSec || 0, timerStartedAt: null });
+        renderRoomTimerPanel();
+        renderRoomParticipants();
+      } catch (err) { toast(err.message, true); }
+      return;
+    }
+    if (act === 'rt-resume' && S.activeTimer) {
+      const wid = sess()?.getWorkspaceId();
+      try {
+        const res = await api.resumeTimer(wid, S.activeTimer.id);
+        S.activeTimer = res.timer;
+        const subName = S.mySubjects.find(s => s.id === res.timer.subjectId)?.name || 'Study';
+        await syncRoomTimerBoth({ timerStatus: 'studying', currentSubject: subName, accumulatedSec: res.timer.accumulatedSec || 0, timerStartedAt: res.timer.lastResumedAt });
+        renderRoomTimerPanel();
+        renderRoomParticipants();
+      } catch (err) { toast(err.message, true); }
+      return;
+    }
+    if (act === 'rt-lap' && S.activeTimer) {
+      const wid = sess()?.getWorkspaceId();
+      const subId = document.getElementById('room-timer-subject')?.value || S.activeTimer.subjectId;
+      try {
+        const res = await api.createLap(wid, S.activeTimer.id, { idempotencyKey: `lap_${S.activeTimer.id}_${Date.now()}`, subjectId: subId });
+        await loadPersonalTimerData();
+        renderRoomTimerPanel();
+        if (res?.lap?.id) openLapModal(res.lap.id);
+      } catch (err) { toast(err.message, true); }
+      return;
+    }
+    if (act === 'open-lap-modal') return openLapModal(el.dataset.lapId);
+    if (act === 'discard-lap') {
+      const wid = sess()?.getWorkspaceId();
+      await api.discardLap(wid, el.dataset.lapId).catch(() => {});
+      await loadPersonalTimerData();
+      return renderRoomTimerPanel();
+    }
+    if (act === 'rt-finish' && S.activeTimer) {
+      const wid = sess()?.getWorkspaceId();
+      try {
+        const res = await api.finishTimer(wid, S.activeTimer.id, { idempotencyKey: `fin_${S.activeTimer.id}_${Date.now()}` });
+        S.activeTimer = null;
+        await syncRoomTimerBoth({ timerStatus: 'idle', currentSubject: '', currentActivity: '', accumulatedSec: 0, timerStartedAt: null });
+        await loadPersonalTimerData();
+        renderRoomTimerPanel();
+        renderRoomParticipants();
+        if (res?.remainderLap?.id) openLapModal(res.remainderLap.id);
+        else toast('Timer finished.');
+      } catch (err) { toast(err.message, true); }
+      return;
+    }
+
+    // Chat actions & Stickers
+    if (act === 'toggle-sticker') {
+      S.stickerTarget = el.dataset.target;
+      S.showStickerPicker = !S.showStickerPicker;
+      const host = document.getElementById(S.stickerTarget === 'room' ? 'social-room-sticker-host' : 'social-conv-sticker-host');
+      if (host) host.innerHTML = renderStickerPickerHtml();
+      return;
+    }
+    if (act === 'sticker-tab') {
+      S.stickerPackTab = el.dataset.tab;
+      const host = document.getElementById(S.stickerTarget === 'room' ? 'social-room-sticker-host' : 'social-conv-sticker-host');
+      if (host) host.innerHTML = renderStickerPickerHtml();
+      return;
+    }
+    if (act === 'fav-sticker') {
+      await api.toggleFavoriteSticker(el.dataset.stickerId).catch(() => {});
+      S.stickerData.packs = [];
+      await ensureStickersLoaded();
+      const host = document.getElementById(S.stickerTarget === 'room' ? 'social-room-sticker-host' : 'social-conv-sticker-host');
+      if (host) host.innerHTML = renderStickerPickerHtml();
+      return;
+    }
+    if (act === 'send-sticker') {
+      try {
+        const payload = { stickerId: el.dataset.stickerId };
+        if (S.stickerTarget === 'room' && S.roomId) payload.roomId = S.roomId;
+        else if (S.stickerTarget === 'conv' && S.convId) payload.conversationId = S.convId;
+        else return;
+        const res = await api.sendMessage(payload);
+        if (S.stickerTarget === 'room') {
+          if (res?.message && !S.roomMessages.some(m => m.id === res.message.id)) S.roomMessages.push(res.message);
+          renderRoomChatFeed();
+        } else {
+          if (res?.message && !S.convMessages.some(m => m.id === res.message.id)) S.convMessages.push(res.message);
+          renderConvChatFeed();
+        }
+        S.showStickerPicker = false;
+        const host = document.getElementById(S.stickerTarget === 'room' ? 'social-room-sticker-host' : 'social-conv-sticker-host');
+        if (host) host.innerHTML = '';
+      } catch (err) { toast(err.message, true); }
+      return;
+    }
+    if (act === 'react-msg') {
+      try {
+        await api.toggleReaction(el.dataset.id, el.dataset.emoji);
+        if (S.view === 'room') { const mr = await api.roomMessages(S.roomId, 60); S.roomMessages = mr.messages || []; renderRoomChatFeed(); }
+        if (S.view === 'messages') { const mr = await api.conversationMessages(S.convId); S.convMessages = mr.messages || []; renderConvChatFeed(); }
+      } catch (err) { toast(err.message, true); }
+      return;
+    }
+    if (act === 'reply-msg') {
+      S.replyTo = { id: el.dataset.id, sender: el.dataset.sender };
+      if (S.view === 'room') renderRoomScreen();
+      return;
+    }
+    if (act === 'cancel-reply') { S.replyTo = null; if (S.view === 'room') renderRoomScreen(); return; }
+    if (act === 'pin-msg') {
+      try { await api.pinMessage(el.dataset.id, el.dataset.pinned === '1'); const mr = await api.roomMessages(S.roomId, 60); S.roomMessages = mr.messages || []; renderRoomChatFeed(); }
+      catch (err) { toast(err.message, true); }
+      return;
+    }
+    if (act === 'edit-msg') {
+      const next = prompt('Edit message:');
+      if (!next) return;
+      try {
+        await api.editMessage(el.dataset.id, next);
+        if (S.view === 'room') { const mr = await api.roomMessages(S.roomId, 60); S.roomMessages = mr.messages || []; renderRoomChatFeed(); }
+        if (S.view === 'messages') { const mr = await api.conversationMessages(S.convId); S.convMessages = mr.messages || []; renderConvChatFeed(); }
+      } catch (err) { toast(err.message, true); }
+      return;
+    }
+    if (act === 'del-msg') {
+      if (!confirm('Delete this message?')) return;
+      try {
+        await api.deleteMessage(el.dataset.id);
+        S.roomMessages = S.roomMessages.filter(m => m.id !== el.dataset.id);
+        S.convMessages = S.convMessages.filter(m => m.id !== el.dataset.id);
+        if (S.view === 'room') renderRoomChatFeed();
+        if (S.view === 'messages') renderConvChatFeed();
+      } catch (err) { toast(err.message, true); }
+      return;
+    }
+
+    // Conversations
+    if (act === 'select-conv') return loadMessages(el.dataset.id);
+    if (act === 'open-create-group') {
+      const friends = S.friendsData?.friends || [];
+      openSocialModal(
+        'New Group Chat',
+        `<form id="social-group-form" class="stack" style="gap:10px">
+          <div class="field"><label>Group name</label><input class="input" name="name" required></div>
+          <div class="field"><label>Select friends</label>
+            <div class="stack" style="gap:6px">${friends.map(f => `<label style="display:flex;align-items:center;gap:8px;font-size:13px"><input type="checkbox" name="memberIds" value="${esc(f.id)}"> ${esc(f.profile?.displayName || f.name)} (@${esc(f.username || '')})</label>`).join('') || '<span style="font-size:12px;color:var(--text-muted)">Add friends first.</span>'}</div>
+          </div>
+          <button type="submit" class="btn btn-primary">Create Group</button>
+        </form>`
+      );
+      document.getElementById('social-group-form')?.addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const fd = new FormData(ev.target);
+        try {
+          const r = await api.createGroupConversation({ name: fd.get('name'), memberIds: fd.getAll('memberIds') });
+          closeSocialModal();
+          loadMessages(r.conversation.id);
+        } catch (err) { toast(err.message, true); }
+      });
+      return;
+    }
+
+    // Events
+    if (act === 'claim-event') {
+      try {
+        const r = await api.claimEvent(el.dataset.id);
+        toast(`Reward claimed! +${r.rewardXp} XP`);
+        loadEvents();
+      } catch (err) { toast(err.message, true); }
+    }
+  });
+
+  function openSocialView(view) {
+    if (view === 'friends') return loadFriends();
+    if (view === 'rooms') return loadRooms();
+    if (view === 'messages') return loadMessages();
+    if (view === 'events') return loadEvents();
+    if (view === 'profile') return loadMyProfile();
+    if (view === 'admin') return loadAdmin();
+  }
+
+  window.addEventListener('studyos:auth', () => {
+    bindSocketEvents();
+    refreshNotifBadge();
+    if (S.view) openSocialView(S.view);
+  });
+
+  window.StudySocialApp = { openView: openSocialView, openRoom, openFriendProfile, openNotifications };
+})();
