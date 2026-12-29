@@ -1,0 +1,178 @@
+/* StudyOS v2 Design Tokens — Precision Academic Workspace */
+:root {
+  color-scheme: light;
+
+  /* Surfaces (warm alabaster canvas, crisp white cards) */
+  --bg: #f6f6f3;
+  --surface: #ffffff;
+  --surface-subtle: #f1f1ed;
+  --surface-hover: #eaeae4;
+  --sidebar-bg: #fafaf8;
+
+  /* Borders & dividers (1px hairlines, never glowing) */
+  --border: #e4e4de;
+  --border-strong: #cfcfc7;
+
+  /* Ink & typography */
+  --text: #14161a;
+  --text-secondary: #4c525f;
+  --text-muted: #6c727f;
+  --text-inverse: #ffffff;
+
+  /* Accent — calm academic cobalt */
+  --accent: #1f4db8;
+  --accent-hover: #183e96;
+  --accent-soft: #eaf0fc;
+  --accent-border: #c5d4f6;
+
+  /* Restrained semantic states */
+  --ok: #157a44;
+  --ok-soft: #e7f6ed;
+  --ok-border: #bde4cd;
+  --warn: #a65c08;
+  --warn-soft: #fdf3e4;
+  --warn-border: #f0d7ad;
+  --bad: #b42318;
+  --bad-soft: #fdedec;
+  --bad-border: #f3c4c0;
+
+  /* Chart series */
+  --chart-1: #1f4db8;
+  --chart-2: #0f766e;
+  --chart-3: #b45309;
+  --chart-4: #475569;
+  --chart-5: #b42318;
+  --chart-track: #ecece6;
+
+  /* Typography */
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* Type scale */
+  --fs-xs: 12px;
+  --fs-sm: 13px;
+  --fs-base: 14px;
+  --fs-md: 15px;
+  --fs-lg: 18px;
+  --fs-xl: 22px;
+  --fs-2xl: 28px;
+
+  /* Spacing & radii */
+  --radius-xs: 6px;
+  --radius-sm: 8px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-pill: 999px;
+
+  /* Subtle elevation (avoid blurry shadow soup) */
+  --shadow-sm: 0 1px 2px rgba(17, 24, 39, 0.04);
+  --shadow-md: 0 6px 20px rgba(17, 24, 39, 0.08);
+  --shadow-lg: 0 16px 40px rgba(17, 24, 39, 0.14);
+
+  /* Layout metrics */
+  --sidebar-w: 244px;
+  --topbar-h: 58px;
+  --content-max: 1180px;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* Charcoal slate surfaces (no purple tint) */
+  --bg: #0f1216;
+  --surface: #161b22;
+  --surface-subtle: #1d232c;
+  --surface-hover: #252c38;
+  --sidebar-bg: #12161c;
+
+  --border: #272e3a;
+  --border-strong: #374151;
+
+  --text: #e9edf3;
+  --text-secondary: #adb6c4;
+  --text-muted: #8490a2;
+  --text-inverse: #0f1216;
+
+  /* Soft steel blue accent (high contrast on dark) */
+  --accent: #6e9bf7;
+  --accent-hover: #89aff9;
+  --accent-soft: #1a263d;
+  --accent-border: #2d4470;
+
+  --ok: #46c982;
+  --ok-soft: #13281d;
+  --ok-border: #214c35;
+  --warn: #ebb04d;
+  --warn-soft: #2a2112;
+  --warn-border: #4d3b1b;
+  --bad: #f2746c;
+  --bad-soft: #2c1716;
+  --bad-border: #552826;
+
+  --chart-1: #6e9bf7;
+  --chart-2: #3cc2b3;
+  --chart-3: #ebb04d;
+  --chart-4: #94a3b8;
+  --chart-5: #f2746c;
+  --chart-track: #232a35;
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.28);
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.36);
+  --shadow-lg: 0 20px 48px rgba(0, 0, 0, 0.5);
+}
+
+/* Base reset */
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: var(--fs-base);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+button, input, select, textarea {
+  font: inherit;
+  color: inherit;
+}
+
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+.mono, .tabular {
+  font-variant-numeric: tabular-nums;
+}
+.mono {
+  font-family: var(--font-mono);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

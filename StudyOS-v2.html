@@ -1,0 +1,4834 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>StudyOS — Focused Workspace for Exam Aspirants</title>
+  <meta name="description" content="A clean, multi-student study planner, syllabus tracker, focus timer, and mock test analyzer built for every exam aspirant.">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2314161a'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='%23fff' font-family='system-ui,sans-serif' font-size='18' font-weight='700'%3ES%3C/text%3E%3C/svg%3E">
+  <style>
+/* StudyOS v2 Design Tokens — Precision Academic Workspace */
+:root {
+  color-scheme: light;
+
+  /* Surfaces (warm alabaster canvas, crisp white cards) */
+  --bg: #f6f6f3;
+  --surface: #ffffff;
+  --surface-subtle: #f1f1ed;
+  --surface-hover: #eaeae4;
+  --sidebar-bg: #fafaf8;
+
+  /* Borders & dividers (1px hairlines, never glowing) */
+  --border: #e4e4de;
+  --border-strong: #cfcfc7;
+
+  /* Ink & typography */
+  --text: #14161a;
+  --text-secondary: #4c525f;
+  --text-muted: #6c727f;
+  --text-inverse: #ffffff;
+
+  /* Accent — calm academic cobalt */
+  --accent: #1f4db8;
+  --accent-hover: #183e96;
+  --accent-soft: #eaf0fc;
+  --accent-border: #c5d4f6;
+
+  /* Restrained semantic states */
+  --ok: #157a44;
+  --ok-soft: #e7f6ed;
+  --ok-border: #bde4cd;
+  --warn: #a65c08;
+  --warn-soft: #fdf3e4;
+  --warn-border: #f0d7ad;
+  --bad: #b42318;
+  --bad-soft: #fdedec;
+  --bad-border: #f3c4c0;
+
+  /* Chart series */
+  --chart-1: #1f4db8;
+  --chart-2: #0f766e;
+  --chart-3: #b45309;
+  --chart-4: #475569;
+  --chart-5: #b42318;
+  --chart-track: #ecece6;
+
+  /* Typography */
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* Type scale */
+  --fs-xs: 12px;
+  --fs-sm: 13px;
+  --fs-base: 14px;
+  --fs-md: 15px;
+  --fs-lg: 18px;
+  --fs-xl: 22px;
+  --fs-2xl: 28px;
+
+  /* Spacing & radii */
+  --radius-xs: 6px;
+  --radius-sm: 8px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-pill: 999px;
+
+  /* Subtle elevation (avoid blurry shadow soup) */
+  --shadow-sm: 0 1px 2px rgba(17, 24, 39, 0.04);
+  --shadow-md: 0 6px 20px rgba(17, 24, 39, 0.08);
+  --shadow-lg: 0 16px 40px rgba(17, 24, 39, 0.14);
+
+  /* Layout metrics */
+  --sidebar-w: 244px;
+  --topbar-h: 58px;
+  --content-max: 1180px;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* Charcoal slate surfaces (no purple tint) */
+  --bg: #0f1216;
+  --surface: #161b22;
+  --surface-subtle: #1d232c;
+  --surface-hover: #252c38;
+  --sidebar-bg: #12161c;
+
+  --border: #272e3a;
+  --border-strong: #374151;
+
+  --text: #e9edf3;
+  --text-secondary: #adb6c4;
+  --text-muted: #8490a2;
+  --text-inverse: #0f1216;
+
+  /* Soft steel blue accent (high contrast on dark) */
+  --accent: #6e9bf7;
+  --accent-hover: #89aff9;
+  --accent-soft: #1a263d;
+  --accent-border: #2d4470;
+
+  --ok: #46c982;
+  --ok-soft: #13281d;
+  --ok-border: #214c35;
+  --warn: #ebb04d;
+  --warn-soft: #2a2112;
+  --warn-border: #4d3b1b;
+  --bad: #f2746c;
+  --bad-soft: #2c1716;
+  --bad-border: #552826;
+
+  --chart-1: #6e9bf7;
+  --chart-2: #3cc2b3;
+  --chart-3: #ebb04d;
+  --chart-4: #94a3b8;
+  --chart-5: #f2746c;
+  --chart-track: #232a35;
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.28);
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.36);
+  --shadow-lg: 0 20px 48px rgba(0, 0, 0, 0.5);
+}
+
+/* Base reset */
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: var(--fs-base);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+button, input, select, textarea {
+  font: inherit;
+  color: inherit;
+}
+
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+.mono, .tabular {
+  font-variant-numeric: tabular-nums;
+}
+.mono {
+  font-family: var(--font-mono);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* StudyOS v2 Application Styles — Clean Academic SaaS Layout */
+
+/* Shell */
+.app-shell {
+  display: grid;
+  grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
+  min-height: 100vh;
+}
+
+/* Sidebar */
+.sidebar {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  background: var(--sidebar-bg);
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  padding: 16px 12px;
+  z-index: 30;
+  overflow-y: auto;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px 14px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 12px;
+}
+
+.brand-mark {
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-sm);
+  background: var(--text);
+  color: var(--text-inverse);
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  font-size: 13px;
+  letter-spacing: -0.02em;
+  flex-shrink: 0;
+}
+
+.brand-text strong {
+  display: block;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+.brand-text span {
+  display: block;
+  font-size: 11px;
+  color: var(--text-muted);
+  line-height: 1.3;
+}
+
+.nav-section-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  padding: 12px 10px 6px;
+}
+
+.nav-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.nav-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 13.5px;
+  font-weight: 500;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.14s ease, color 0.14s ease;
+  min-height: 36px;
+}
+
+.nav-btn:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.nav-btn.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.nav-btn svg {
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+}
+
+.nav-badge {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 600;
+  font-family: var(--font-mono);
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-subtle);
+  color: var(--text-secondary);
+  border: 1px solid var(--border);
+}
+
+.nav-btn.active .nav-badge {
+  background: var(--surface);
+  color: var(--accent);
+  border-color: var(--accent-border);
+}
+
+.sidebar-footer {
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.profile-chip {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.profile-chip:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-subtle);
+}
+
+.avatar {
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-pill);
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 700;
+  background: var(--accent-soft);
+  color: var(--accent);
+  border: 1px solid var(--accent-border);
+  flex-shrink: 0;
+}
+
+.profile-meta {
+  min-width: 0;
+  flex: 1;
+}
+
+.profile-meta strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.profile-meta span {
+  display: block;
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Main column */
+.main-col {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Topbar */
+.topbar {
+  position: sticky;
+  top: 0;
+  height: var(--topbar-h);
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  padding: 0 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  z-index: 20;
+}
+
+.topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.menu-btn {
+  display: none;
+  width: 38px;
+  height: 38px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  place-items: center;
+  cursor: pointer;
+}
+
+.topbar-title {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.topbar-sub {
+  font-size: 12px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+/* Content canvas */
+.content {
+  width: 100%;
+  max-width: var(--content-max);
+  margin: 0 auto;
+  padding: 24px 28px 56px;
+}
+
+.page-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 22px;
+}
+
+.page-header h1 {
+  margin: 0;
+  font-size: var(--fs-2xl);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.18;
+}
+
+.page-header p {
+  margin: 4px 0 0;
+  font-size: var(--fs-sm);
+  color: var(--text-secondary);
+}
+
+/* Cards & surfaces (avoid over-nesting) */
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 18px 20px;
+  box-shadow: var(--shadow-sm);
+}
+
+.card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.card-title {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.card-subtitle {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+/* Grids */
+.grid-4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.grid-main-side {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+  gap: 16px;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.row-wrap {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.between {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+/* KPI stat card */
+.kpi {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 16px 18px;
+  box-shadow: var(--shadow-sm);
+}
+
+.kpi-label {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.kpi-value {
+  margin-top: 8px;
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.kpi-meta {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+/* Milestone / Exam phase strip */
+.milestone-strip {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 14px 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.milestone-info {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+.milestone-days {
+  min-width: 66px;
+  padding: 6px 10px;
+  border-radius: var(--radius-md);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  text-align: center;
+}
+
+.milestone-days strong {
+  display: block;
+  font-size: 20px;
+  font-weight: 700;
+  font-family: var(--font-mono);
+  color: var(--accent);
+  line-height: 1.1;
+}
+
+.milestone-days span {
+  display: block;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--accent);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.milestone-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+/* Buttons */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 0 13px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.btn:hover {
+  background: var(--surface-subtle);
+  border-color: var(--border-strong);
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.btn svg {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+
+.btn-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+:root[data-theme="dark"] .btn-primary {
+  color: #0d1320;
+  font-weight: 600;
+}
+
+.btn-primary:hover {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+
+.btn-danger {
+  color: var(--bad);
+  border-color: var(--bad-border);
+  background: var(--bad-soft);
+}
+
+.btn-danger:hover {
+  filter: brightness(0.97);
+}
+
+.btn-ghost {
+  border-color: transparent;
+  background: transparent;
+}
+
+.btn-ghost:hover {
+  background: var(--surface-hover);
+  border-color: transparent;
+}
+
+.btn-sm {
+  min-height: 30px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.btn-icon {
+  width: 36px;
+  min-width: 36px;
+  padding: 0;
+}
+
+.btn-icon.btn-sm {
+  width: 30px;
+  min-width: 30px;
+}
+
+/* Badges / Tags */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 550;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.badge-accent { background: var(--accent-soft); border-color: var(--accent-border); color: var(--accent); }
+.badge-ok { background: var(--ok-soft); border-color: var(--ok-border); color: var(--ok); }
+.badge-warn { background: var(--warn-soft); border-color: var(--warn-border); color: var(--warn); }
+.badge-bad { background: var(--bad-soft); border-color: var(--bad-border); color: var(--bad); }
+
+/* Progress bars */
+.progress {
+  width: 100%;
+  height: 7px;
+  border-radius: var(--radius-pill);
+  background: var(--chart-track);
+  overflow: hidden;
+}
+
+.progress.lg { height: 10px; }
+
+.progress > span {
+  display: block;
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  transition: width 0.35s ease;
+}
+
+.progress.ok > span { background: var(--ok); }
+.progress.warn > span { background: var(--warn); }
+
+/* Segmented tabs */
+.tabs {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  gap: 2px;
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.tab-btn {
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-weight: 500;
+  padding: 5px 12px;
+  border-radius: var(--radius-xs);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.tab-btn.active {
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: var(--shadow-sm);
+}
+
+/* Task / subject rows (clean hairline dividers, not nested cards) */
+.list {
+  display: flex;
+  flex-direction: column;
+}
+
+.list-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 13px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.list-item:first-child { padding-top: 2px; }
+.list-item:last-child { border-bottom: 0; padding-bottom: 2px; }
+
+.list-item-main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1;
+}
+
+.subject-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: var(--radius-pill);
+  flex-shrink: 0;
+}
+
+.check-btn {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  border: 1.5px solid var(--border-strong);
+  background: var(--surface);
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  padding: 0;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.check-btn:hover { border-color: var(--accent); }
+.check-btn.done { background: var(--ok); border-color: var(--ok); }
+.check-btn svg { width: 13px; height: 13px; stroke-width: 2.5; }
+
+.item-title {
+  font-size: 14px;
+  font-weight: 550;
+  color: var(--text);
+}
+
+.item-title.done {
+  color: var(--text-muted);
+  text-decoration: line-through;
+}
+
+.item-meta {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+/* Tables */
+.table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+table.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.data-table th {
+  text-align: left;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.data-table td {
+  padding: 11px 12px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+}
+
+.data-table tr:last-child td { border-bottom: 0; }
+.data-table tbody tr:hover { background: var(--surface-subtle); }
+.data-table .num { text-align: right; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+
+/* Forms */
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.field label {
+  font-size: 12.5px;
+  font-weight: 550;
+  color: var(--text-secondary);
+}
+
+.input, .select, .textarea {
+  width: 100%;
+  min-height: 38px;
+  padding: 7px 11px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13.5px;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.input:focus, .select:focus, .textarea:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+  outline: none;
+}
+
+.textarea { min-height: 78px; resize: vertical; }
+
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.form-grid .full { grid-column: 1 / -1; }
+
+/* Focus Center & Zen Fullscreen Studio */
+.focus-studio-grid {
+  align-items: start;
+}
+
+.focus-center-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  width: 100%;
+}
+
+.focus-panel {
+  text-align: center;
+  padding: 28px 24px 26px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+}
+
+.focus-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  width: 100%;
+}
+
+.focus-preset-btn {
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.focus-phase-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 12px;
+  border-radius: var(--radius-pill);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  border: 1px solid var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.focus-panel[data-phase="break"] .focus-phase-pill {
+  border-color: var(--ok-border);
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+
+.focus-phase-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: currentColor;
+}
+
+.focus-ring-wrap {
+  position: relative;
+  width: 268px;
+  height: 268px;
+  margin: 4px auto;
+  display: grid;
+  place-items: center;
+}
+
+.focus-ring-wrap svg {
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+
+.focus-time-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 0 24px;
+}
+
+.focus-time {
+  font-family: var(--font-mono);
+  font-size: 42px;
+  font-weight: 600;
+  letter-spacing: -0.04em;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.focus-time.long {
+  font-size: 36px;
+}
+
+.focus-phase-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-muted);
+  margin-top: 9px;
+  max-width: 185px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.round-dots {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  margin-bottom: 10px;
+}
+
+.round-dot {
+  width: 22px;
+  height: 5px;
+  border-radius: var(--radius-pill);
+  background: var(--chart-track);
+  transition: background 0.25s ease, width 0.25s ease;
+}
+
+.round-dot.done {
+  background: var(--ok);
+}
+
+.round-dot.active {
+  background: var(--accent);
+  width: 32px;
+}
+
+.focus-panel[data-phase="break"] .round-dot.active {
+  background: var(--ok);
+}
+
+.focus-meta-inputs {
+  display: grid;
+  grid-template-columns: minmax(0, 190px) minmax(0, 230px);
+  gap: 10px;
+  width: 100%;
+  max-width: 430px;
+}
+
+.focus-controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.focus-controls .btn-primary {
+  min-width: 126px;
+}
+
+/* Custom Pomodoro Config Card */
+.focus-hm-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.input-suffix {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.input-suffix .input {
+  padding-right: 34px;
+}
+
+.input-suffix span {
+  position: absolute;
+  right: 11px;
+  font-size: 12px;
+  color: var(--text-muted);
+  pointer-events: none;
+  font-family: var(--font-mono);
+}
+
+.toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 0;
+  border-top: 1px solid var(--border);
+  font-size: 13px;
+}
+
+.toggle-row:first-of-type { margin-top: 6px; }
+
+.switch {
+  appearance: none;
+  width: 36px;
+  height: 20px;
+  border-radius: 999px;
+  background: var(--chart-track);
+  border: 1px solid var(--border-strong);
+  position: relative;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+
+.switch::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgba(0,0,0,0.18);
+  transition: transform 0.16s ease;
+}
+
+.switch:checked {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.switch:checked::after {
+  transform: translateX(16px);
+  background: #ffffff;
+}
+
+:root[data-theme="dark"] .switch:checked::after {
+  background: #0d1320;
+}
+
+.cycle-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12.5px;
+}
+
+.cycle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+  color: var(--text-secondary);
+}
+
+.cycle-row.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* Fullscreen Zen elements (hidden in normal mode) */
+.focus-fs-chrome,
+.focus-fs-hint {
+  display: none;
+}
+
+body.focus-fullscreen {
+  overflow: hidden;
+}
+
+body.focus-fullscreen .sidebar,
+body.focus-fullscreen .topbar,
+body.focus-fullscreen .focus-hide-full {
+  display: none !important;
+}
+
+body.focus-fullscreen .focus-studio-grid {
+  display: block;
+}
+
+body.focus-fullscreen .focus-panel {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  width: 100vw;
+  height: 100vh;
+  max-width: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: var(--bg);
+  padding: 22px 28px 26px;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+body.focus-fullscreen .focus-fs-chrome {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  max-width: 1080px;
+}
+
+body.focus-fullscreen .focus-fs-subject {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 13px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--text);
+}
+
+body.focus-fullscreen .focus-center-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  flex: 1;
+  width: 100%;
+}
+
+body.focus-fullscreen .focus-ring-wrap {
+  width: clamp(260px, 50vmin, 400px);
+  height: clamp(260px, 50vmin, 400px);
+  margin: 0;
+}
+
+body.focus-fullscreen .focus-time {
+  font-size: clamp(40px, 7.6vmin, 66px);
+}
+
+body.focus-fullscreen .focus-time.long {
+  font-size: clamp(34px, 6.2vmin, 54px);
+}
+
+body.focus-fullscreen .focus-phase-label {
+  font-size: 14px;
+  max-width: 280px;
+  margin-top: 12px;
+}
+
+body.focus-fullscreen .focus-controls .btn {
+  min-height: 44px;
+  padding: 0 18px;
+  font-size: 14px;
+  border-radius: var(--radius-pill);
+}
+
+body.focus-fullscreen .focus-controls .btn-primary {
+  min-width: 146px;
+}
+
+body.focus-fullscreen .focus-fs-hint {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 14px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.kbd {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 5px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-secondary);
+  margin-right: 4px;
+}
+
+@media (max-width: 560px) {
+  .focus-meta-inputs { grid-template-columns: 1fr; }
+  .focus-ring-wrap { width: 236px; height: 236px; }
+  .focus-time { font-size: 38px; }
+  .focus-time.long { font-size: 32px; }
+  body.focus-fullscreen .focus-panel { padding: 16px 16px 22px; }
+}
+
+/* Modal */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 18, 22, 0.48);
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  z-index: 100;
+  animation: fadeIn 0.14s ease;
+}
+
+.modal-dialog {
+  width: 100%;
+  max-width: 540px;
+  max-height: 90vh;
+  overflow-y: auto;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  padding: 22px;
+  animation: slideUp 0.16s ease;
+}
+
+.modal-dialog.wide { max-width: 680px; }
+
+.modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.modal-head h2 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+
+.modal-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 20px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+/* Toast */
+.toast-stack {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 120;
+  max-width: 360px;
+}
+
+.toast {
+  background: var(--text);
+  color: var(--text-inverse);
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  font-weight: 500;
+  box-shadow: var(--shadow-md);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  animation: slideUp 0.16s ease;
+}
+
+/* Empty state */
+.empty-state {
+  text-align: center;
+  padding: 40px 24px;
+  color: var(--text-secondary);
+}
+
+.empty-state svg {
+  width: 34px;
+  height: 34px;
+  color: var(--text-muted);
+  margin-bottom: 10px;
+}
+
+.empty-state h3 {
+  margin: 0 0 6px;
+  font-size: 16px;
+  color: var(--text);
+}
+
+.empty-state p {
+  margin: 0 auto 16px;
+  max-width: 420px;
+  font-size: 13.5px;
+  color: var(--text-muted);
+}
+
+/* Track selector cards (onboarding / add student) */
+.track-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.track-option {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 12px 13px;
+  background: var(--surface);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.track-option:hover { border-color: var(--border-strong); background: var(--surface-subtle); }
+.track-option.selected { border-color: var(--accent); background: var(--accent-soft); }
+
+.track-option strong { display: block; font-size: 13.5px; font-weight: 600; }
+.track-option span { display: block; font-size: 11.5px; color: var(--text-muted); margin-top: 2px; }
+
+/* Mobile drawer overlay */
+.sidebar-backdrop {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 18, 22, 0.45);
+  z-index: 25;
+}
+
+/* Animations */
+@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes slideUp { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+
+/* Charts */
+.chart-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.chart-tooltip {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+/* Notice banner */
+.notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.notice.info { border-color: var(--accent-border); background: var(--accent-soft); color: var(--text); }
+.notice.warn { border-color: var(--warn-border); background: var(--warn-soft); color: var(--text); }
+.notice svg { width: 17px; height: 17px; flex-shrink: 0; margin-top: 1px; color: var(--accent); }
+.notice.warn svg { color: var(--warn); }
+
+/* Explicit icon constraints */
+.kpi-label svg { width: 16px; height: 16px; flex-shrink: 0; color: var(--text-muted); }
+.profile-chip svg { width: 15px; height: 15px; flex-shrink: 0; color: var(--text-muted); }
+.toast svg { width: 16px; height: 16px; flex-shrink: 0; color: var(--ok); }
+.data-table a svg { width: 13px; height: 13px; vertical-align: middle; }
+#theme-toggle-btn svg { width: 17px; height: 17px; flex-shrink: 0; }
+
+/* Print progress report */
+@media print {
+  .sidebar, .topbar, .no-print, .toast-stack, .modal-backdrop { display: none !important; }
+  .app-shell { display: block; }
+  .content { max-width: 100%; padding: 0; }
+  .card, .kpi { box-shadow: none; break-inside: avoid; }
+  body { background: #fff; color: #000; }
+}
+
+/* Responsive breakpoints */
+@media (max-width: 1040px) {
+  .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .grid-main-side { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 820px) {
+  .app-shell { grid-template-columns: 1fr; }
+  .sidebar {
+    position: fixed;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 268px;
+    transform: translateX(-100%);
+    transition: transform 0.2s ease;
+    box-shadow: var(--shadow-lg);
+  }
+  body.nav-open .sidebar { transform: translateX(0); }
+  body.nav-open .sidebar-backdrop { display: block; }
+  .menu-btn { display: grid; }
+  .topbar { padding: 0 14px; }
+  .topbar-sub { display: none; }
+  .content { padding: 18px 14px 48px; }
+  .grid-3, .grid-2, .form-grid, .track-grid { grid-template-columns: 1fr; }
+  .page-header h1 { font-size: 23px; }
+  .btn, .nav-btn { min-height: 42px; }
+  .btn-sm { min-height: 36px; }
+}
+
+@media (max-width: 480px) {
+  .grid-4 { grid-template-columns: 1fr 1fr; gap: 10px; }
+  .kpi { padding: 13px 14px; }
+  .kpi-value { font-size: 22px; }
+  .card { padding: 15px; }
+  .topbar-actions .hide-xs { display: none; }
+}
+
+</style>
+</head>
+<body>
+  <div class="app-shell">
+    <div class="sidebar-backdrop" data-action="close-nav"></div>
+
+    <aside class="sidebar" aria-label="Primary navigation">
+      <div class="brand">
+        <div class="brand-mark">S</div>
+        <div class="brand-text">
+          <strong>StudyOS</strong>
+          <span>Aspirant Workspace</span>
+        </div>
+      </div>
+
+      <nav id="sidebar-nav"></nav>
+
+      <div class="sidebar-footer" id="sidebar-profile"></div>
+    </aside>
+
+    <div class="main-col">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="menu-btn" data-action="toggle-nav" aria-label="Open navigation">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+          </button>
+          <div style="min-width:0">
+            <div class="topbar-title" id="topbar-title">Overview</div>
+            <div class="topbar-sub" id="topbar-sub"></div>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <button class="btn btn-icon" id="theme-toggle-btn" data-action="toggle-theme" aria-label="Toggle color theme"></button>
+          <button class="btn btn-primary" data-action="open-log-session" aria-label="Log study session">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+            <span class="hide-xs">Log Session</span>
+          </button>
+        </div>
+      </header>
+
+      <main class="content" id="main-content"></main>
+    </div>
+  </div>
+
+  <div id="modal-root"></div>
+  <div class="toast-stack" id="toast-stack" aria-live="polite"></div>
+
+  <script>
+// Uniform 1.5px stroke SVG icons (replaces all UI emojis)
+window.StudyIcons = (function () {
+  const paths = {
+    home: '<path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"/><path d="M9 21v-6h6v6"/>',
+    calendar: '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
+    book: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>',
+    timer: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 1.5M9 2h6M12 2v3"/>',
+    fileCheck: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M9 15l2 2 4-4"/>',
+    chart: '<path d="M3 3v18h18"/><path d="M7 16v-5M12 16V8M17 16v-3"/>',
+    target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/>',
+    users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
+    history: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>',
+    settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.2.6.8 1 1.5 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    check: '<path d="M20 6L9 17l-5-5"/>',
+    x: '<path d="M18 6L6 18M6 6l12 12"/>',
+    menu: '<path d="M3 6h18M3 12h18M3 18h18"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>',
+    moon: '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>',
+    chevronLeft: '<path d="M15 18l-6-6 6-6"/>',
+    chevronRight: '<path d="M9 18l6-6-6-6"/>',
+    play: '<polygon points="6 4 20 12 6 20 6 4"/>',
+    pause: '<rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/>',
+    reset: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>',
+    maximize: '<path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/>',
+    minimize: '<path d="M8 3v3a2 2 0 0 1-2 2H3M21 8h-3a2 2 0 0 1-2-2V3M3 16h3a2 2 0 0 1 2 2v3M16 21v-3a2 2 0 0 1 2-2h3"/>',
+    download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5M12 15V3"/>',
+    upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M17 8l-5-5-5 5M12 3v12"/>',
+    trash: '<path d="M3 6h18M8 6V4h8v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>',
+    edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>',
+    shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
+    printer: '<path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/>',
+    copy: '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+    info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>',
+    flame: '<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.07-2.14-.22-4.05 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.15.43-2.29 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>',
+    search: '<circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/>',
+    alert: '<path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><path d="M12 9v4M12 17h.01"/>',
+    swap: '<path d="M17 1l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 23l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/>',
+    award: '<circle cx="12" cy="8" r="6"/><path d="M15.477 12.89L17 22l-5-3-5 3 1.523-9.11"/>',
+    external: '<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6M10 14L21 3"/>',
+    skip: '<polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/>',
+    volume: '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>',
+    volumeX: '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/>'
+  };
+
+  function svg(name, cls = '') {
+    const body = paths[name] || paths.info;
+    return `<svg class="${cls}" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+  }
+
+  return { svg };
+})();
+
+</script>
+<script>
+// Preset exam tracks so ANY aspirant can start in seconds
+window.StudyTracks = (function () {
+  const TRACKS = {
+    jee_main_adv: {
+      id: 'jee_main_adv',
+      name: 'JEE Main & Advanced',
+      short: 'JEE PCM',
+      description: 'Physics, Chemistry & Mathematics with +4 / -1 marking.',
+      marking: { correct: 4, incorrect: -1 },
+      defaultDailyHours: 6,
+      subjects: [
+        { id: 'physics', name: 'Physics', color: '#1f4db8', dailyMinutes: 120, dailyQuestions: 25 },
+        { id: 'chem', name: 'Chemistry', color: '#0f766e', dailyMinutes: 120, dailyQuestions: 30 },
+        { id: 'maths', name: 'Mathematics', color: '#b45309', dailyMinutes: 120, dailyQuestions: 25 }
+      ],
+      milestones: [
+        { id: 'jee-s1', name: 'JEE Main Session 1', dateOffsetDays: 24, completed: false },
+        { id: 'jee-s2', name: 'JEE Main Session 2', dateOffsetDays: 92, completed: false },
+        { id: 'jee-adv', name: 'JEE Advanced', dateOffsetDays: 145, completed: false }
+      ],
+      habits: [
+        { id: 'formula', name: 'Formula Revision', unit: 'min', target: 20 },
+        { id: 'errors', name: 'Error Notebook Review', unit: 'items', target: 5 }
+      ]
+    },
+    jee_barch: {
+      id: 'jee_barch',
+      name: 'JEE Paper 2A & NATA',
+      short: 'B.Arch / NATA',
+      description: 'Mathematics, Drawing, Aptitude, GK, English + optional Board phase.',
+      marking: { correct: 4, incorrect: -1 },
+      defaultDailyHours: 6,
+      subjects: [
+        { id: 'drawing', name: 'Drawing & Sketching', color: '#b45309', dailyMinutes: 90, dailyQuestions: 2 },
+        { id: 'maths', name: 'Mathematics', color: '#1f4db8', dailyMinutes: 90, dailyQuestions: 25 },
+        { id: 'lr', name: 'Logical Reasoning', color: '#0f766e', dailyMinutes: 45, dailyQuestions: 20 },
+        { id: 'gk', name: 'Architectural GK', color: '#475569', dailyMinutes: 30, dailyQuestions: 15 },
+        { id: 'english', name: 'English', color: '#6b7280', dailyMinutes: 30, dailyQuestions: 10 },
+        { id: 'physics', name: 'Physics (Boards)', color: '#334155', dailyMinutes: 60, dailyQuestions: 15, archived: true },
+        { id: 'chem', name: 'Chemistry (Boards)', color: '#0e7490', dailyMinutes: 60, dailyQuestions: 15, archived: true }
+      ],
+      milestones: [
+        { id: 'jee-p2', name: 'JEE Main Paper 2A', dateOffsetDays: 22, completed: false },
+        { id: 'boards', name: 'Class 12 Boards', dateOffsetDays: 58, completed: false },
+        { id: 'nata', name: 'NATA Attempt 1', dateOffsetDays: 93, completed: false }
+      ],
+      habits: [
+        { id: 'sketch', name: 'Freehand Line Practice', unit: 'min', target: 20 },
+        { id: 'french', name: 'French Practice', unit: 'lessons', target: 2 }
+      ]
+    },
+    neet: {
+      id: 'neet',
+      name: 'NEET UG',
+      short: 'NEET PCB',
+      description: 'Physics, Chemistry & Biology (Botany + Zoology) with +4 / -1 marking.',
+      marking: { correct: 4, incorrect: -1 },
+      defaultDailyHours: 7,
+      subjects: [
+        { id: 'botany', name: 'Botany', color: '#157a44', dailyMinutes: 100, dailyQuestions: 35 },
+        { id: 'zoology', name: 'Zoology', color: '#0f766e', dailyMinutes: 100, dailyQuestions: 35 },
+        { id: 'physics', name: 'Physics', color: '#1f4db8', dailyMinutes: 100, dailyQuestions: 25 },
+        { id: 'chem', name: 'Chemistry', color: '#b45309', dailyMinutes: 100, dailyQuestions: 30 }
+      ],
+      milestones: [
+        { id: 'neet-mock', name: 'Full Syllabus Mock Series', dateOffsetDays: 45, completed: false },
+        { id: 'neet-exam', name: 'NEET UG Examination', dateOffsetDays: 126, completed: false }
+      ],
+      habits: [
+        { id: 'ncert', name: 'NCERT Active Recall', unit: 'pages', target: 12 },
+        { id: 'errors', name: 'Error Notebook Review', unit: 'items', target: 5 }
+      ]
+    },
+    boards: {
+      id: 'boards',
+      name: 'Class 12 Boards',
+      short: 'Boards',
+      description: 'CBSE, GSEB, ICSE or State Boards with customizable subjects.',
+      marking: { correct: 1, incorrect: 0 },
+      defaultDailyHours: 5,
+      subjects: [
+        { id: 'physics', name: 'Physics', color: '#1f4db8', dailyMinutes: 75, dailyQuestions: 10 },
+        { id: 'chem', name: 'Chemistry', color: '#0f766e', dailyMinutes: 75, dailyQuestions: 10 },
+        { id: 'maths', name: 'Mathematics', color: '#b45309', dailyMinutes: 90, dailyQuestions: 15 },
+        { id: 'english', name: 'English', color: '#475569', dailyMinutes: 45, dailyQuestions: 5 }
+      ],
+      milestones: [
+        { id: 'preboard', name: 'Pre-Board Exams', dateOffsetDays: 20, completed: false },
+        { id: 'finals', name: 'Board Finals', dateOffsetDays: 58, completed: false }
+      ],
+      habits: [
+        { id: 'pyq', name: 'Previous Year Papers', unit: 'questions', target: 5 },
+        { id: 'diagrams', name: 'Derivations & Diagrams', unit: 'items', target: 2 }
+      ]
+    },
+    upsc: {
+      id: 'upsc',
+      name: 'UPSC CSE',
+      short: 'UPSC',
+      description: 'GS Papers, CSAT, Optional, Current Affairs & Answer Writing.',
+      marking: { correct: 2, incorrect: -0.66 },
+      defaultDailyHours: 8,
+      subjects: [
+        { id: 'gs', name: 'General Studies', color: '#1f4db8', dailyMinutes: 150, dailyQuestions: 20 },
+        { id: 'ca', name: 'Current Affairs', color: '#0f766e', dailyMinutes: 75, dailyQuestions: 10 },
+        { id: 'optional', name: 'Optional Subject', color: '#b45309', dailyMinutes: 120, dailyQuestions: 10 },
+        { id: 'csat', name: 'CSAT', color: '#475569', dailyMinutes: 45, dailyQuestions: 15 },
+        { id: 'essay', name: 'Answer Writing', color: '#b42318', dailyMinutes: 60, dailyQuestions: 3 }
+      ],
+      milestones: [
+        { id: 'prelims', name: 'UPSC Prelims', dateOffsetDays: 148, completed: false },
+        { id: 'mains', name: 'UPSC Mains', dateOffsetDays: 260, completed: false }
+      ],
+      habits: [
+        { id: 'news', name: 'Editorial Reading', unit: 'articles', target: 3 },
+        { id: 'anki', name: 'Flashcards / Revision', unit: 'cards', target: 25 }
+      ]
+    },
+    gate: {
+      id: 'gate',
+      name: 'GATE',
+      short: 'GATE',
+      description: 'Core engineering subjects, Engineering Maths & Aptitude.',
+      marking: { correct: 2, incorrect: -0.66 },
+      defaultDailyHours: 5,
+      subjects: [
+        { id: 'core1', name: 'Core Subjects', color: '#1f4db8', dailyMinutes: 150, dailyQuestions: 25 },
+        { id: 'engmath', name: 'Engineering Maths', color: '#0f766e', dailyMinutes: 60, dailyQuestions: 15 },
+        { id: 'apt', name: 'General Aptitude', color: '#b45309', dailyMinutes: 45, dailyQuestions: 15 }
+      ],
+      milestones: [
+        { id: 'gate-exam', name: 'GATE Examination', dateOffsetDays: 39, completed: false }
+      ],
+      habits: [
+        { id: 'pyq', name: 'GATE PYQs', unit: 'questions', target: 10 },
+        { id: 'notes', name: 'Short Notes Revision', unit: 'min', target: 20 }
+      ]
+    },
+    cat: {
+      id: 'cat',
+      name: 'CAT / MBA',
+      short: 'CAT',
+      description: 'VARC, DILR & Quantitative Aptitude with +3 / -1 marking.',
+      marking: { correct: 3, incorrect: -1 },
+      defaultDailyHours: 4,
+      subjects: [
+        { id: 'varc', name: 'VARC', color: '#1f4db8', dailyMinutes: 75, dailyQuestions: 12 },
+        { id: 'dilr', name: 'DILR', color: '#0f766e', dailyMinutes: 75, dailyQuestions: 8 },
+        { id: 'qa', name: 'Quantitative Aptitude', color: '#b45309', dailyMinutes: 90, dailyQuestions: 20 }
+      ],
+      milestones: [
+        { id: 'cat-sim', name: 'SimCAT / Mock Block', dateOffsetDays: 60, completed: false },
+        { id: 'cat-exam', name: 'CAT Exam Day', dateOffsetDays: 330, completed: false }
+      ],
+      habits: [
+        { id: 'reading', name: 'Daily RC / Aeon Read', unit: 'passages', target: 3 },
+        { id: 'mental', name: 'Mental Math Drill', unit: 'min', target: 15 }
+      ]
+    },
+    custom: {
+      id: 'custom',
+      name: 'Custom Exam / Study Goal',
+      short: 'Custom',
+      description: 'Start clean and add your own subjects, targets, and exam dates.',
+      marking: { correct: 1, incorrect: 0 },
+      defaultDailyHours: 4,
+      subjects: [
+        { id: 'subj1', name: 'Core Subject', color: '#1f4db8', dailyMinutes: 90, dailyQuestions: 15 },
+        { id: 'subj2', name: 'Practice & Revision', color: '#0f766e', dailyMinutes: 60, dailyQuestions: 10 }
+      ],
+      milestones: [
+        { id: 'goal1', name: 'Primary Exam Date', dateOffsetDays: 60, completed: false }
+      ],
+      habits: [
+        { id: 'review', name: 'Daily Recap', unit: 'min', target: 15 }
+      ]
+    }
+  };
+
+  function list() {
+    return Object.values(TRACKS);
+  }
+
+  function get(id) {
+    return TRACKS[id] || TRACKS.custom;
+  }
+
+  const SUBJECT_COLORS = ['#1f4db8', '#0f766e', '#b45309', '#475569', '#b42318', '#157a44', '#0e7490', '#6b7280'];
+
+  return { TRACKS, list, get, SUBJECT_COLORS };
+})();
+
+</script>
+<script>
+// Multi-student Storage Adapter (localStorage today, drop-in Firestore/Auth ready)
+window.StudyStore = (function () {
+  const INDEX_KEY = 'studyos_v2_index';
+  const DATA_PREFIX = 'studyos_v2_student_';
+  const THEME_KEY = 'studyos_v2_theme';
+
+  function uid() {
+    return Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4);
+  }
+
+  function todayYMD() {
+    const d = new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }
+
+  function addDays(ymd, delta) {
+    const [y, m, d] = ymd.split('-').map(Number);
+    const dt = new Date(y, m - 1, d);
+    dt.setDate(dt.getDate() + delta);
+    return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+  }
+
+  function formatDateShort(ymd) {
+    if (!ymd) return '';
+    const [y, m, d] = ymd.split('-').map(Number);
+    return new Date(y, m - 1, d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+  }
+
+  function formatDateLong(ymd) {
+    if (!ymd) return '';
+    const [y, m, d] = ymd.split('-').map(Number);
+    return new Date(y, m - 1, d).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  }
+
+  function daysUntil(ymd) {
+    if (!ymd) return null;
+    const [y, m, d] = ymd.split('-').map(Number);
+    const [ty, tm, td] = todayYMD().split('-').map(Number);
+    const diff = (new Date(y, m - 1, d) - new Date(ty, tm - 1, td)) / 86400000;
+    return Math.round(diff);
+  }
+
+  function hm(min) {
+    const m = Math.max(0, Math.round(Number(min) || 0));
+    const h = Math.floor(m / 60);
+    const r = m % 60;
+    if (!h) return `${r}m`;
+    if (!r) return `${h}h`;
+    return `${h}h ${r}m`;
+  }
+
+  function initials(name) {
+    return (name || 'S')
+      .trim()
+      .split(/\s+/)
+      .slice(0, 2)
+      .map(p => p[0] ? p[0].toUpperCase() : '')
+      .join('') || 'S';
+  }
+
+  function createEmptyStudentData(trackId, opts = {}) {
+    const track = window.StudyTracks.get(trackId);
+    const t = todayYMD();
+    return {
+      version: 2,
+      trackId: track.id,
+      trackName: track.name,
+      marking: { ...track.marking },
+      dailyGoalHours: opts.dailyGoalHours || track.defaultDailyHours,
+      gamification: true,
+      subjects: track.subjects.map(s => ({ ...s, archived: !!s.archived })),
+      milestones: track.milestones.map(ms => ({
+        id: ms.id || uid(),
+        name: ms.name,
+        date: addDays(t, ms.dateOffsetDays || 30),
+        completed: !!ms.completed
+      })),
+      chapters: [],
+      sessions: [],
+      tests: [],
+      mistakes: [],
+      habits: track.habits.map(h => ({ ...h, logs: {} })),
+      completions: {}, // date -> { subjectId: true }
+      xpLedger: [],
+      shop: { freezes: 1, usedThisWeek: 0, holidays: [] },
+      focusConfig: { focusMin: 50, breakMin: 10, rounds: 3, autoStart: true, sound: true }
+    };
+  }
+
+  function seedSampleData(data, variant) {
+    const t = todayYMD();
+    const subs = data.subjects.filter(s => !s.archived);
+    if (!subs.length) return data;
+
+    // Seed 10 days of realistic aspirant study sessions
+    const pattern = variant === 'neet'
+      ? [380, 410, 320, 430, 390, 240, 400, 360, 420, 260]
+      : [310, 365, 290, 390, 340, 180, 410, 355, 385, 215];
+
+    const acts = ['Lecture', 'Practice', 'Revision', 'Mock Review'];
+    for (let i = 9; i >= 0; i--) {
+      const date = addDays(t, -i);
+      const dayTotal = pattern[9 - i];
+      const perSub = Math.round(dayTotal / Math.min(subs.length, 3));
+      const daySubs = i === 0 ? subs.slice(0, 2) : subs.slice(0, Math.min(subs.length, 3));
+      data.completions[date] = {};
+
+      daySubs.forEach((s, idx) => {
+        const min = Math.max(25, perSub + (idx % 2 === 0 ? 15 : -10));
+        const q = s.id === 'drawing' ? 2 : Math.round(min / 4);
+        const cor = s.id === 'drawing' ? 2 : Math.round(q * (0.72 + (idx % 3) * 0.06));
+        const act = acts[(i + idx) % acts.length];
+        data.sessions.push({
+          id: uid(),
+          date,
+          subjectId: s.id,
+          chapter: '',
+          activity: act,
+          minutes: min,
+          questions: q,
+          correct: Math.min(q, cor),
+          notes: '',
+          createdAt: Date.now() - i * 86400000 - idx * 3600000
+        });
+        if (i > 0 || idx === 0) data.completions[date][s.id] = true;
+      });
+
+      const xp = Math.round(dayTotal * 0.45);
+      data.xpLedger.push({
+        id: uid(),
+        date,
+        xp,
+        reason: `Daily study (${hm(dayTotal)})`,
+        type: 'earn'
+      });
+
+      // Habit logs
+      data.habits.forEach((h, hIdx) => {
+        if (i === 0 && hIdx > 0) return;
+        if (i !== 4) h.logs[date] = h.target;
+      });
+    }
+
+    // Seed syllabus chapters
+    if (variant === 'neet') {
+      data.chapters = [
+        { id: uid(), subjectId: 'botany', name: 'Cell: The Unit of Life', status: 'Mastered', confidence: 5, notes: 'NCERT diagrams revised twice.', url: '' },
+        { id: uid(), subjectId: 'zoology', name: 'Human Reproduction', status: 'Revised', confidence: 4, notes: 'Review hormonal regulation chart.', url: '' },
+        { id: uid(), subjectId: 'physics', name: 'Electrostatics', status: 'In Progress', confidence: 3, notes: 'Practice Gauss law problems.', url: '' },
+        { id: uid(), subjectId: 'chem', name: 'Chemical Bonding', status: 'Mastered', confidence: 5, notes: 'VSEPR & MOT complete.', url: '' }
+      ];
+      data.tests = [
+        { id: uid(), date: addDays(t, -12), name: 'NEET Part Test 03', subjectId: 'all', totalQ: 180, attempted: 162, correct: 138, incorrect: 24, minutes: 175, score: 528, maxScore: 720, notes: 'Lost time in Physics numericals.' },
+        { id: uid(), date: addDays(t, -5), name: 'NEET Part Test 04', subjectId: 'all', totalQ: 180, attempted: 168, correct: 148, incorrect: 20, minutes: 170, score: 572, maxScore: 720, notes: 'Biology accuracy jumped to 92%.' }
+      ];
+      data.mistakes = [
+        { id: uid(), date: addDays(t, -5), subjectId: 'physics', tag: 'Silly Mistake', prompt: 'Forgot factor of 1/2 in capacitor energy expression.', reviewed: false },
+        { id: uid(), date: addDays(t, -5), subjectId: 'chem', tag: 'Conceptual', prompt: 'Hybridization exception in odd-electron species.', reviewed: true }
+      ];
+    } else {
+      data.chapters = [
+        { id: uid(), subjectId: 'maths', name: 'Definite Integration', status: 'Revised', confidence: 4, notes: 'King property & Leibniz rule strong.', url: '' },
+        { id: uid(), subjectId: 'maths', name: '3D Geometry & Vectors', status: 'In Progress', confidence: 3, notes: 'Shortest distance formula practice pending.', url: '' },
+        { id: uid(), subjectId: 'drawing', name: '2-Point Perspective', status: 'Mastered', confidence: 5, notes: 'Eye-level & human proportion crisp.', url: '' },
+        { id: uid(), subjectId: 'lr', name: 'Visual & Spatial Reasoning', status: 'Revised', confidence: 4, notes: 'Mirror & top-view questions.', url: '' },
+        { id: uid(), subjectId: 'gk', name: 'Famous World Architects', status: 'In Progress', confidence: 3, notes: 'Revise Pritzker winners 2018–2026.', url: '' }
+      ];
+      data.tests = [
+        { id: uid(), date: addDays(t, -14), name: 'B.Arch Mock 01', subjectId: 'all', totalQ: 75, attempted: 62, correct: 48, incorrect: 14, minutes: 150, score: 178, maxScore: 300, notes: 'Need faster time-boxing on Maths section.' },
+        { id: uid(), date: addDays(t, -7), name: 'Maths Sectional DPP', subjectId: 'maths', totalQ: 25, attempted: 22, correct: 18, incorrect: 4, minutes: 58, score: 68, maxScore: 100, notes: 'Clean accuracy on Calculus.' },
+        { id: uid(), date: addDays(t, -2), name: 'B.Arch Mock 02', subjectId: 'all', totalQ: 75, attempted: 68, correct: 55, incorrect: 13, minutes: 148, score: 207, maxScore: 300, notes: 'Strong jump in Aptitude and Drawing.' }
+      ];
+      data.mistakes = [
+        { id: uid(), date: addDays(t, -2), subjectId: 'maths', tag: 'Time Pressure', prompt: 'Skipped definite integral symmetry shortcut; spent 6 minutes expanding.', reviewed: false },
+        { id: uid(), date: addDays(t, -7), subjectId: 'lr', tag: 'Silly Mistake', prompt: 'Misread clockwise vs. counter-clockwise rotation in plan view.', reviewed: false },
+        { id: uid(), date: addDays(t, -14), subjectId: 'gk', tag: 'Conceptual', prompt: 'Confused Brutalism vs. Modernist concrete facades.', reviewed: true }
+      ];
+    }
+
+    return data;
+  }
+
+  function loadIndex() {
+    try {
+      const raw = localStorage.getItem(INDEX_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && Array.isArray(parsed.students) && parsed.students.length) return parsed;
+      }
+    } catch (_) {}
+
+    // First-time seed: two aspirant profiles so multi-student flows are immediately usable
+    const s1 = { id: 'stu_aarav', name: 'Aarav Patel', trackId: 'jee_barch', targetYear: '2027', createdAt: Date.now() - 864000000 };
+    const s2 = { id: 'stu_diya', name: 'Diya Sharma', trackId: 'neet', targetYear: '2027', createdAt: Date.now() - 764000000 };
+
+    const d1 = seedSampleData(createEmptyStudentData('jee_barch', { dailyGoalHours: 6 }), 'barch');
+    const d2 = seedSampleData(createEmptyStudentData('neet', { dailyGoalHours: 7 }), 'neet');
+
+    saveStudentData(s1.id, d1);
+    saveStudentData(s2.id, d2);
+
+    const idx = { activeId: s1.id, students: [s1, s2] };
+    saveIndex(idx);
+    return idx;
+  }
+
+  function saveIndex(idx) {
+    try {
+      localStorage.setItem(INDEX_KEY, JSON.stringify(idx));
+    } catch (e) {
+      console.warn('Could not save index', e);
+    }
+  }
+
+  function loadStudentData(studentId) {
+    try {
+      const raw = localStorage.getItem(DATA_PREFIX + studentId);
+      if (raw) return normalizeData(JSON.parse(raw));
+    } catch (_) {}
+    const idx = loadIndex();
+    const stu = idx.students.find(s => s.id === studentId);
+    const fresh = createEmptyStudentData(stu ? stu.trackId : 'custom');
+    saveStudentData(studentId, fresh);
+    return fresh;
+  }
+
+  function saveStudentData(studentId, data) {
+    try {
+      localStorage.setItem(DATA_PREFIX + studentId, JSON.stringify(data));
+    } catch (e) {
+      console.warn('Could not save student data', e);
+    }
+  }
+
+  function normalizeData(raw) {
+    const d = raw && typeof raw === 'object' ? raw : {};
+    const base = createEmptyStudentData(d.trackId || 'custom');
+    return {
+      ...base,
+      ...d,
+      marking: { ...base.marking, ...(d.marking || {}) },
+      subjects: Array.isArray(d.subjects) && d.subjects.length ? d.subjects : base.subjects,
+      milestones: Array.isArray(d.milestones) ? d.milestones : base.milestones,
+      chapters: Array.isArray(d.chapters) ? d.chapters : [],
+      sessions: Array.isArray(d.sessions) ? d.sessions : [],
+      tests: Array.isArray(d.tests) ? d.tests : [],
+      mistakes: Array.isArray(d.mistakes) ? d.mistakes : [],
+      habits: Array.isArray(d.habits) ? d.habits : base.habits,
+      completions: d.completions && typeof d.completions === 'object' ? d.completions : {},
+      xpLedger: Array.isArray(d.xpLedger) ? d.xpLedger : [],
+      shop: { freezes: 0, usedThisWeek: 0, holidays: [], ...(d.shop || {}) },
+      focusConfig: { ...base.focusConfig, ...(d.focusConfig || {}) }
+    };
+  }
+
+  function addStudent({ name, trackId, targetYear, dailyGoalHours }) {
+    const idx = loadIndex();
+    const stu = {
+      id: 'stu_' + uid(),
+      name: (name || 'New Student').trim(),
+      trackId: trackId || 'custom',
+      targetYear: targetYear || '2027',
+      createdAt: Date.now()
+    };
+    const data = createEmptyStudentData(trackId, { dailyGoalHours: Number(dailyGoalHours) || undefined });
+    idx.students.push(stu);
+    idx.activeId = stu.id;
+    saveStudentData(stu.id, data);
+    saveIndex(idx);
+    return { idx, stu, data };
+  }
+
+  function deleteStudent(studentId) {
+    const idx = loadIndex();
+    if (idx.students.length <= 1) return false;
+    idx.students = idx.students.filter(s => s.id !== studentId);
+    try { localStorage.removeItem(DATA_PREFIX + studentId); } catch (_) {}
+    if (idx.activeId === studentId) idx.activeId = idx.students[0].id;
+    saveIndex(idx);
+    return idx;
+  }
+
+  function renameStudent(studentId, name, targetYear) {
+    const idx = loadIndex();
+    const stu = idx.students.find(s => s.id === studentId);
+    if (!stu) return idx;
+    if (name && name.trim()) stu.name = name.trim();
+    if (targetYear) stu.targetYear = targetYear;
+    saveIndex(idx);
+    return idx;
+  }
+
+  function setActiveStudent(studentId) {
+    const idx = loadIndex();
+    if (idx.students.some(s => s.id === studentId)) {
+      idx.activeId = studentId;
+      saveIndex(idx);
+    }
+    return idx;
+  }
+
+  // Import original StudyOS v1 backup JSON cleanly
+  function importLegacyV1(v1, currentData) {
+    const out = structuredClone(currentData);
+    let importedSessions = 0;
+    let importedTests = 0;
+    if (Array.isArray(v1.ses)) {
+      v1.ses.forEach(s => {
+        if (!s || !s.date) return;
+        out.sessions.push({
+          id: s.id || uid(),
+          date: s.date,
+          subjectId: s.sub || (out.subjects[0] && out.subjects[0].id) || 'general',
+          chapter: s.chapterName || '',
+          activity: s.act === 'lec' ? 'Lecture' : s.act === 'prac' ? 'Practice' : (s.act || 'Study'),
+          minutes: Number(s.min) || 0,
+          questions: Number(s.q) || Number(s.lectureQuestions) || 0,
+          correct: Number(s.c) || 0,
+          notes: s.notes || '',
+          createdAt: s.createdAt || Date.now()
+        });
+        importedSessions++;
+      });
+    }
+    if (Array.isArray(v1.testReports)) {
+      v1.testReports.forEach(r => {
+        if (!r || !r.date) return;
+        out.tests.push({
+          id: r.id || uid(),
+          date: r.date,
+          name: r.name || r.title || 'Imported Test',
+          subjectId: r.subject || 'all',
+          totalQ: Number(r.total || r.questions) || 0,
+          attempted: Number(r.attempted) || 0,
+          correct: Number(r.correct) || 0,
+          incorrect: Number(r.incorrect) || 0,
+          minutes: Number(r.minutes) || 0,
+          score: Number(r.score) || 0,
+          maxScore: Number(r.maxScore || r.max || r.total) || 100,
+          notes: r.notes || ''
+        });
+        importedTests++;
+      });
+    }
+    if (v1.chapters && typeof v1.chapters === 'object') {
+      Object.entries(v1.chapters).forEach(([subId, arr]) => {
+        if (!Array.isArray(arr)) return;
+        arr.forEach(ch => {
+          if (!ch || !ch.name) return;
+          out.chapters.push({
+            id: ch.id || uid(),
+            subjectId: subId,
+            name: ch.name,
+            status: ch.done ? 'Mastered' : 'In Progress',
+            confidence: ch.done ? 4 : 3,
+            notes: ch.notes || '',
+            url: ch.url || ''
+          });
+        });
+      });
+    }
+    if (Array.isArray(v1.led)) {
+      v1.led.forEach(e => {
+        if (!e || !e.date) return;
+        out.xpLedger.push({
+          id: e.id || uid(),
+          date: e.date,
+          xp: Number(e.xp) || 0,
+          reason: e.why || e.reason || 'Imported XP',
+          type: (Number(e.xp) || 0) >= 0 ? 'earn' : 'spend'
+        });
+      });
+    }
+    if (v1.examDates && typeof v1.examDates === 'object') {
+      Object.entries(v1.examDates).forEach(([k, date]) => {
+        if (!date) return;
+        const label = k === 'jee' ? 'JEE Main' : k === 'nata' ? 'NATA' : k;
+        if (!out.milestones.some(m => m.date === date)) {
+          out.milestones.push({ id: uid(), name: label, date, completed: false });
+        }
+      });
+    }
+    return { data: out, importedSessions, importedTests };
+  }
+
+  // Analytics helpers
+  function computeStats(data, fromDate, toDate) {
+    const sessions = data.sessions.filter(s => (!fromDate || s.date >= fromDate) && (!toDate || s.date <= toDate));
+    let minutes = 0, questions = 0, correct = 0;
+    const bySub = {};
+    const byDate = {};
+
+    sessions.forEach(s => {
+      const min = Number(s.minutes) || 0;
+      const q = Number(s.questions) || 0;
+      const c = Number(s.correct) || 0;
+      minutes += min;
+      questions += q;
+      correct += c;
+      if (!bySub[s.subjectId]) bySub[s.subjectId] = { minutes: 0, questions: 0, correct: 0, sessions: 0 };
+      bySub[s.subjectId].minutes += min;
+      bySub[s.subjectId].questions += q;
+      bySub[s.subjectId].correct += c;
+      bySub[s.subjectId].sessions += 1;
+
+      if (!byDate[s.date]) byDate[s.date] = { minutes: 0, questions: 0, correct: 0 };
+      byDate[s.date].minutes += min;
+      byDate[s.date].questions += q;
+      byDate[s.date].correct += c;
+    });
+
+    const accuracy = questions > 0 ? Math.round((correct / questions) * 100) : null;
+    return { sessions, minutes, questions, correct, accuracy, bySub, byDate };
+  }
+
+  function computeStreak(data) {
+    const t = todayYMD();
+    let streak = 0;
+    let best = 0;
+    const holidays = new Set(data.shop && Array.isArray(data.shop.holidays) ? data.shop.holidays : []);
+    const activeDates = new Set(data.sessions.filter(s => s.minutes > 0).map(s => s.date));
+
+    // Check current streak going backwards (allow today to be in-progress)
+    let cursor = t;
+    if (!activeDates.has(cursor) && !holidays.has(cursor)) {
+      cursor = addDays(cursor, -1);
+    }
+    while (activeDates.has(cursor) || holidays.has(cursor)) {
+      streak++;
+      cursor = addDays(cursor, -1);
+      if (streak > 3650) break;
+    }
+
+    // Best streak across recorded dates
+    const sorted = [...new Set([...activeDates, ...holidays])].sort();
+    let run = 0, prev = null;
+    sorted.forEach(d => {
+      if (prev && addDays(prev, 1) === d) run++;
+      else run = 1;
+      if (run > best) best = run;
+      prev = d;
+    });
+
+    return { current: streak, best };
+  }
+
+  function xpBalance(data) {
+    const lifetime = data.xpLedger.filter(e => e.xp > 0).reduce((a, b) => a + b.xp, 0);
+    const balance = data.xpLedger.reduce((a, b) => a + b.xp, 0);
+    return { lifetime, balance };
+  }
+
+  function completionPct(data, date) {
+    const active = data.subjects.filter(s => !s.archived);
+    if (!active.length) return 0;
+    const doneMap = data.completions[date] || {};
+    const logged = new Set(data.sessions.filter(s => s.date === date && s.minutes > 0).map(s => s.subjectId));
+    const doneCount = active.filter(s => doneMap[s.id] || logged.has(s.id)).length;
+    return Math.round((doneCount / active.length) * 100);
+  }
+
+  function loadTheme() {
+    try {
+      return localStorage.getItem(THEME_KEY) || 'light';
+    } catch (_) {
+      return 'light';
+    }
+  }
+
+  function saveTheme(theme) {
+    try { localStorage.setItem(THEME_KEY, theme); } catch (_) {}
+  }
+
+  return {
+    uid, todayYMD, addDays, formatDateShort, formatDateLong, daysUntil, hm, initials,
+    loadIndex, saveIndex, loadStudentData, saveStudentData, normalizeData,
+    createEmptyStudentData, addStudent, deleteStudent, renameStudent, setActiveStudent,
+    importLegacyV1, computeStats, computeStreak, xpBalance, completionPct,
+    loadTheme, saveTheme
+  };
+})();
+
+</script>
+<script>
+// Clean, crisp SVG charts for StudyOS v2
+window.StudyCharts = (function () {
+  function progressRing(pct, size = 104, stroke = 8) {
+    const clamped = Math.max(0, Math.min(100, Math.round(pct || 0)));
+    const r = (size - stroke) / 2;
+    const c = 2 * Math.PI * r;
+    const offset = c * (1 - clamped / 100);
+    const color = clamped >= 100 ? 'var(--ok)' : 'var(--accent)';
+    return `
+      <svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" aria-label="${clamped}% complete">
+        <circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="var(--chart-track)" stroke-width="${stroke}" />
+        <circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="${color}" stroke-width="${stroke}"
+          stroke-linecap="round" stroke-dasharray="${c.toFixed(2)}" stroke-dashoffset="${offset.toFixed(2)}"
+          transform="rotate(-90 ${size / 2} ${size / 2})" style="transition:stroke-dashoffset .4s ease" />
+        <text x="50%" y="50%" text-anchor="middle" dominant-baseline="central"
+          fill="var(--text)" font-family="var(--font-mono)" font-size="${Math.round(size * 0.21)}" font-weight="700">${clamped}%</text>
+      </svg>`;
+  }
+
+  function barChart(items, opts = {}) {
+    const h = opts.height || 175;
+    const padL = 34, padR = 12, padT = 14, padB = 28;
+    const w = opts.width || 560;
+    const innerW = w - padL - padR;
+    const innerH = h - padT - padB;
+    const maxVal = Math.max(opts.minMax || 1, ...items.map(d => d.value || 0));
+    const niceMax = opts.unit === 'h' ? Math.ceil(maxVal) : Math.ceil(maxVal / 10) * 10 || 100;
+    const step = innerW / Math.max(1, items.length);
+    const barW = Math.min(34, Math.max(8, step * 0.56));
+    const color = opts.color || 'var(--chart-1)';
+
+    const gridLines = [0, 0.5, 1].map(f => {
+      const y = padT + innerH * (1 - f);
+      const val = opts.unit === 'h' ? `${(niceMax * f).toFixed(niceMax < 4 && f === 0.5 ? 1 : 0)}h` : `${Math.round(niceMax * f)}${opts.unit || ''}`;
+      return `
+        <line x1="${padL}" y1="${y}" x2="${w - padR}" y2="${y}" stroke="var(--border)" stroke-width="1" stroke-dasharray="${f === 0 ? '' : '3 3'}" />
+        <text x="${padL - 7}" y="${y}" text-anchor="end" dominant-baseline="central" fill="var(--text-muted)" font-size="11" font-family="var(--font-mono)">${val}</text>`;
+    }).join('');
+
+    const bars = items.map((d, i) => {
+      const val = Math.max(0, d.value || 0);
+      const bh = niceMax > 0 ? Math.max(val > 0 ? 2 : 0, (val / niceMax) * innerH) : 0;
+      const x = padL + i * step + (step - barW) / 2;
+      const y = padT + innerH - bh;
+      const showLabel = items.length <= 14 || i % Math.ceil(items.length / 10) === 0 || i === items.length - 1;
+      const lbl = showLabel ? `<text x="${x + barW / 2}" y="${h - 8}" text-anchor="middle" fill="var(--text-muted)" font-size="11">${d.label}</text>` : '';
+      return `
+        <g>
+          <rect x="${x}" y="${y}" width="${barW}" height="${bh}" rx="4" fill="${d.highlight ? 'var(--ok)' : color}" opacity="${val > 0 ? 0.92 : 0.12}">
+            <title>${d.title || `${d.label}: ${d.value}${opts.unit || ''}`}</title>
+          </rect>
+          ${lbl}
+        </g>`;
+    }).join('');
+
+    return `<svg class="chart-svg" viewBox="0 0 ${w} ${h}" role="img" aria-label="${opts.ariaLabel || 'Bar chart'}">${gridLines}${bars}</svg>`;
+  }
+
+  function lineChart(points, opts = {}) {
+    if (!points.length) {
+      return `<div class="empty-state" style="padding:28px 16px"><p style="margin:0">Add at least two tests to view a score trend.</p></div>`;
+    }
+    const w = opts.width || 560, h = opts.height || 175;
+    const padL = 38, padR = 16, padT = 16, padB = 28;
+    const innerW = w - padL - padR, innerH = h - padT - padB;
+    const maxVal = 100;
+
+    const grid = [0, 50, 100].map(v => {
+      const y = padT + innerH * (1 - v / maxVal);
+      return `<line x1="${padL}" y1="${y}" x2="${w - padR}" y2="${y}" stroke="var(--border)" stroke-width="1" stroke-dasharray="${v === 0 ? '' : '3 3'}" />
+              <text x="${padL - 7}" y="${y}" text-anchor="end" dominant-baseline="central" fill="var(--text-muted)" font-size="11" font-family="var(--font-mono)">${v}%</text>`;
+    }).join('');
+
+    const coords = points.map((p, i) => {
+      const x = points.length === 1 ? padL + innerW / 2 : padL + (i / (points.length - 1)) * innerW;
+      const y = padT + innerH * (1 - Math.max(0, Math.min(100, p.value)) / maxVal);
+      return { x, y, ...p };
+    });
+
+    const poly = coords.map(c => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(' ');
+    const area = coords.length > 1
+      ? `<polygon points="${coords[0].x},${padT + innerH} ${poly} ${coords[coords.length - 1].x},${padT + innerH}" fill="var(--accent)" opacity="0.08" />`
+      : '';
+    const line = coords.length > 1
+      ? `<polyline points="${poly}" fill="none" stroke="var(--accent)" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" />`
+      : '';
+    const dots = coords.map(c => `
+      <g>
+        <circle cx="${c.x}" cy="${c.y}" r="4.5" fill="var(--surface)" stroke="var(--accent)" stroke-width="2.2">
+          <title>${c.title || `${c.label}: ${c.value}%`}</title>
+        </circle>
+        <text x="${c.x}" y="${h - 8}" text-anchor="middle" fill="var(--text-muted)" font-size="11">${c.label}</text>
+      </g>`).join('');
+
+    return `<svg class="chart-svg" viewBox="0 0 ${w} ${h}" role="img" aria-label="${opts.ariaLabel || 'Trend chart'}">${grid}${area}${line}${dots}</svg>`;
+  }
+
+  return { progressRing, barChart, lineChart };
+})();
+
+</script>
+<script>
+// View renderers for StudyOS v2 — Clean, focused, zero clutter
+window.StudyViews = (function () {
+  const I = window.StudyIcons.svg;
+  const S = window.StudyStore;
+  const C = window.StudyCharts;
+
+  function esc(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function getSub(data, id) {
+    if (id === 'all') return { id: 'all', name: 'Full Syllabus', color: '#475569' };
+    return data.subjects.find(s => s.id === id) || { id, name: id || 'General', color: '#6b7280' };
+  }
+
+  function nextMilestone(data) {
+    const upcoming = (data.milestones || [])
+      .filter(m => !m.completed && m.date)
+      .sort((a, b) => a.date.localeCompare(b.date));
+    return upcoming[0] || null;
+  }
+
+  function milestoneStrip(data) {
+    const ms = nextMilestone(data);
+    if (!ms) {
+      return `
+        <div class="milestone-strip">
+          <div class="milestone-info">
+            <div class="milestone-days"><strong>—</strong><span>Set</span></div>
+            <div>
+              <div style="font-weight:600;font-size:14px">All milestones completed</div>
+              <div style="font-size:12.5px;color:var(--text-muted)">Add your next exam or target date in Settings.</div>
+            </div>
+          </div>
+          <button class="btn btn-sm" data-action="go" data-view="settings">${I('settings')} Manage Milestones</button>
+        </div>`;
+    }
+    const dLeft = S.daysUntil(ms.date);
+    const label = dLeft < 0 ? 'Past' : dLeft === 0 ? 'Today' : dLeft === 1 ? 'Day' : 'Days';
+    const displayNum = dLeft < 0 ? `${Math.abs(dLeft)}` : `${dLeft}`;
+    const others = (data.milestones || []).filter(m => m.id !== ms.id).slice(0, 2);
+
+    return `
+      <div class="milestone-strip">
+        <div class="milestone-info">
+          <div class="milestone-days">
+            <strong>${displayNum}</strong>
+            <span>${label}</span>
+          </div>
+          <div>
+            <div style="font-weight:600;font-size:14px">${esc(ms.name)}</div>
+            <div style="font-size:12.5px;color:var(--text-muted)">${S.formatDateShort(ms.date)} · ${esc(data.trackName)}</div>
+          </div>
+        </div>
+        <div class="milestone-pills">
+          ${others.map(o => {
+            const od = S.daysUntil(o.date);
+            return `<span class="badge ${o.completed ? 'badge-ok' : ''}">${esc(o.name)} · ${o.completed ? 'Done' : (od < 0 ? `${Math.abs(od)}d ago` : `${od}d`)}</span>`;
+          }).join('')}
+          <button class="btn btn-sm" data-action="toggle-milestone" data-id="${esc(ms.id)}">${I('check')} Mark Done</button>
+        </div>
+      </div>`;
+  }
+
+  // 1. Overview
+  function overview(ctx) {
+    const { student, data } = ctx;
+    const today = S.todayYMD();
+    const activeSubs = data.subjects.filter(s => !s.archived);
+    const todayStats = S.computeStats(data, today, today);
+    const weekStart = S.addDays(today, -6);
+    const weekStats = S.computeStats(data, weekStart, today);
+    const streak = S.computeStreak(data);
+    const pct = S.completionPct(data, today);
+    const goalMin = (data.dailyGoalHours || 6) * 60;
+    const goalPct = Math.min(100, Math.round((todayStats.minutes / Math.max(1, goalMin)) * 100));
+    const xp = S.xpBalance(data);
+
+    const weekBars = [];
+    for (let i = 6; i >= 0; i--) {
+      const d = S.addDays(today, -i);
+      const mins = (weekStats.byDate[d] && weekStats.byDate[d].minutes) || 0;
+      const hrs = Number((mins / 60).toFixed(1));
+      const dt = new Date(d + 'T00:00:00');
+      weekBars.push({
+        label: dt.toLocaleDateString('en-IN', { weekday: 'short' }),
+        value: hrs,
+        highlight: mins >= goalMin,
+        title: `${S.formatDateShort(d)}: ${S.hm(mins)}`
+      });
+    }
+
+    const doneMap = data.completions[today] || {};
+    const loggedSet = new Set(todayStats.sessions.map(s => s.subjectId));
+    const recent = [...data.sessions].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 5);
+    const firstName = student.name.split(/\s+/)[0] || 'there';
+
+    return `
+      <div class="page-header">
+        <div>
+          <h1>Good ${new Date().getHours() < 12 ? 'morning' : new Date().getHours() < 17 ? 'afternoon' : 'evening'}, ${esc(firstName)}</h1>
+          <p>${S.formatDateLong(today)} · ${esc(data.trackName)}</p>
+        </div>
+        <div class="row-wrap">
+          <button class="btn" data-action="go" data-view="focus">${I('timer')} Start Focus</button>
+          <button class="btn btn-primary" data-action="open-log-session">${I('plus')} Log Session</button>
+        </div>
+      </div>
+
+      <div class="stack">
+        ${milestoneStrip(data)}
+
+        <div class="grid-4">
+          <div class="kpi">
+            <div class="kpi-label"><span>Today's Study</span>${I('timer')}</div>
+            <div class="kpi-value">${S.hm(todayStats.minutes)}</div>
+            <div class="kpi-meta">${goalPct}% of ${data.dailyGoalHours}h daily goal</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label"><span>7-Day Accuracy</span>${I('target')}</div>
+            <div class="kpi-value">${weekStats.accuracy === null ? '—' : weekStats.accuracy + '%'}</div>
+            <div class="kpi-meta">${weekStats.correct}/${weekStats.questions} questions</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label"><span>Consistency Streak</span>${I('flame')}</div>
+            <div class="kpi-value">${streak.current}d</div>
+            <div class="kpi-meta">Best: ${streak.best} days${data.shop.freezes > 0 ? ` · ${data.shop.freezes} freeze` : ''}</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label"><span>${data.gamification ? 'Spendable XP' : 'Weekly Hours'}</span>${data.gamification ? I('award') : I('chart')}</div>
+            <div class="kpi-value">${data.gamification ? xp.balance.toLocaleString('en-IN') : S.hm(weekStats.minutes)}</div>
+            <div class="kpi-meta">${data.gamification ? `Lifetime: ${xp.lifetime.toLocaleString('en-IN')} XP` : `${weekStats.sessions.length} sessions logged`}</div>
+          </div>
+        </div>
+
+        <div class="grid-main-side">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Today's Subjects</h2>
+                <p class="card-subtitle">${activeSubs.filter(s => doneMap[s.id] || loggedSet.has(s.id)).length} of ${activeSubs.length} touched today</p>
+              </div>
+              <button class="btn btn-sm" data-action="go" data-view="planner">Open Planner</button>
+            </div>
+            <div class="list">
+              ${activeSubs.map(sub => {
+                const subMin = (todayStats.bySub[sub.id] && todayStats.bySub[sub.id].minutes) || 0;
+                const subPct = Math.min(100, Math.round((subMin / Math.max(1, sub.dailyMinutes)) * 100));
+                const done = !!doneMap[sub.id] || subPct >= 100;
+                return `
+                  <div class="list-item">
+                    <div class="list-item-main">
+                      <button class="check-btn ${done ? 'done' : ''}" data-action="toggle-complete" data-date="${today}" data-subject="${esc(sub.id)}" aria-label="Mark ${esc(sub.name)} complete">
+                        ${done ? I('check') : ''}
+                      </button>
+                      <span class="subject-dot" style="background:${esc(sub.color)}"></span>
+                      <div style="min-width:0;flex:1">
+                        <div class="item-title ${done ? 'done' : ''}">${esc(sub.name)}</div>
+                        <div class="item-meta mono">${S.hm(subMin)} / ${S.hm(sub.dailyMinutes)} target</div>
+                        <div class="progress ${subPct >= 100 ? 'ok' : ''}" style="margin-top:6px;max-width:260px">
+                          <span style="width:${subPct}%"></span>
+                        </div>
+                      </div>
+                    </div>
+                    <button class="btn btn-sm" data-action="open-log-session" data-subject="${esc(sub.id)}">${I('plus')} Log</button>
+                  </div>`;
+              }).join('')}
+            </div>
+          </div>
+
+          <div class="stack">
+            <div class="card">
+              <div class="between">
+                <div>
+                  <h2 class="card-title">Daily Progress</h2>
+                  <p class="card-subtitle">Active subjects completed</p>
+                </div>
+                ${C.progressRing(pct, 88, 7)}
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Last 7 Days</h2>
+                  <p class="card-subtitle">${S.hm(weekStats.minutes)} total study time</p>
+                </div>
+              </div>
+              ${C.barChart(weekBars, { unit: 'h', minMax: data.dailyGoalHours || 4, height: 158, width: 420 })}
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Recent Sessions</h2>
+              <p class="card-subtitle">Latest logged study blocks</p>
+            </div>
+            <button class="btn btn-sm" data-action="go" data-view="history">View History</button>
+          </div>
+          ${recent.length ? `
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr><th>Date</th><th>Subject</th><th>Activity</th><th class="num">Duration</th><th class="num">Questions</th></tr>
+                </thead>
+                <tbody>
+                  ${recent.map(r => {
+                    const sub = getSub(data, r.subjectId);
+                    return `
+                      <tr>
+                        <td class="mono">${S.formatDateShort(r.date)}</td>
+                        <td><span class="row" style="gap:7px"><span class="subject-dot" style="background:${esc(sub.color)}"></span>${esc(sub.name)}</span></td>
+                        <td><span class="badge">${esc(r.activity)}</span></td>
+                        <td class="num">${S.hm(r.minutes)}</td>
+                        <td class="num">${r.questions ? `${r.correct}/${r.questions}` : '—'}</td>
+                      </tr>`;
+                  }).join('')}
+                </tbody>
+              </table>
+            </div>` : `<div class="empty-state" style="padding:20px"><p style="margin:0">No study sessions yet. Click <strong>Log Session</strong> to record your first block.</p></div>`}
+        </div>
+      </div>`;
+  }
+
+  // 2. Daily Planner
+  function planner(ctx) {
+    const { data, selectedDate } = ctx;
+    const d = selectedDate || S.todayYMD();
+    const activeSubs = data.subjects.filter(s => !s.archived);
+    const dayStats = S.computeStats(data, d, d);
+    const doneMap = data.completions[d] || {};
+    const pct = S.completionPct(data, d);
+    const daySessions = data.sessions.filter(s => s.date === d).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+
+    return `
+      <div class="page-header">
+        <div>
+          <h1>Daily Planner</h1>
+          <p>${S.formatDateLong(d)}</p>
+        </div>
+        <div class="row-wrap">
+          <button class="btn btn-icon" data-action="shift-date" data-delta="-1" aria-label="Previous day">${I('chevronLeft')}</button>
+          <input class="input" type="date" value="${esc(d)}" data-action="set-date" style="width:155px" aria-label="Select date">
+          <button class="btn btn-icon" data-action="shift-date" data-delta="1" aria-label="Next day">${I('chevronRight')}</button>
+          <button class="btn" data-action="set-date-today">Today</button>
+          <button class="btn btn-primary" data-action="open-log-session" data-date="${esc(d)}">${I('plus')} Log Session</button>
+        </div>
+      </div>
+
+      <div class="stack">
+        ${milestoneStrip(data)}
+
+        <div class="grid-3">
+          <div class="kpi">
+            <div class="kpi-label"><span>Time Logged</span>${I('timer')}</div>
+            <div class="kpi-value">${S.hm(dayStats.minutes)}</div>
+            <div class="kpi-meta">Goal: ${data.dailyGoalHours}h/day</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label"><span>Questions Solved</span>${I('fileCheck')}</div>
+            <div class="kpi-value">${dayStats.questions}</div>
+            <div class="kpi-meta">${dayStats.accuracy === null ? 'No questions logged' : `${dayStats.accuracy}% accuracy`}</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label"><span>Completion</span>${I('target')}</div>
+            <div class="kpi-value">${pct}%</div>
+            <div class="kpi-meta">${activeSubs.filter(s => doneMap[s.id]).length} of ${activeSubs.length} checked off</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">Subject Targets</h2>
+            <span class="badge">${esc(data.trackName)}</span>
+          </div>
+          <div class="list">
+            ${activeSubs.map(sub => {
+              const st = dayStats.bySub[sub.id] || { minutes: 0, questions: 0, correct: 0 };
+              const subPct = Math.min(100, Math.round((st.minutes / Math.max(1, sub.dailyMinutes)) * 100));
+              const done = !!doneMap[sub.id] || subPct >= 100;
+              return `
+                <div class="list-item">
+                  <div class="list-item-main">
+                    <button class="check-btn ${done ? 'done' : ''}" data-action="toggle-complete" data-date="${esc(d)}" data-subject="${esc(sub.id)}" aria-label="Toggle ${esc(sub.name)}">
+                      ${done ? I('check') : ''}
+                    </button>
+                    <span class="subject-dot" style="background:${esc(sub.color)}"></span>
+                    <div style="min-width:0;flex:1">
+                      <div class="item-title ${done ? 'done' : ''}">${esc(sub.name)}</div>
+                      <div class="item-meta mono">${S.hm(st.minutes)} / ${S.hm(sub.dailyMinutes)} · ${st.questions}/${sub.dailyQuestions || 0} Qs</div>
+                      <div class="progress ${subPct >= 100 ? 'ok' : ''}" style="margin-top:6px;max-width:340px">
+                        <span style="width:${subPct}%"></span>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="row">
+                    <button class="btn btn-sm" data-action="open-log-session" data-date="${esc(d)}" data-subject="${esc(sub.id)}">${I('plus')} Log</button>
+                  </div>
+                </div>`;
+            }).join('')}
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">Sessions on ${S.formatDateShort(d)}</h2>
+            <span class="badge">${daySessions.length} logged</span>
+          </div>
+          ${daySessions.length ? `
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>Subject</th><th>Chapter / Topic</th><th>Activity</th><th class="num">Time</th><th class="num">Qs</th><th></th></tr></thead>
+                <tbody>
+                  ${daySessions.map(r => {
+                    const sub = getSub(data, r.subjectId);
+                    return `
+                      <tr>
+                        <td><span class="row" style="gap:7px"><span class="subject-dot" style="background:${esc(sub.color)}"></span>${esc(sub.name)}</span></td>
+                        <td>${r.chapter ? esc(r.chapter) : '<span style="color:var(--text-muted)">—</span>'}</td>
+                        <td><span class="badge">${esc(r.activity)}</span></td>
+                        <td class="num">${S.hm(r.minutes)}</td>
+                        <td class="num">${r.questions ? `${r.correct}/${r.questions}` : '—'}</td>
+                        <td style="text-align:right">
+                          <button class="btn btn-ghost btn-icon btn-sm" data-action="delete-session" data-id="${esc(r.id)}" aria-label="Delete session">${I('trash')}</button>
+                        </td>
+                      </tr>`;
+                  }).join('')}
+                </tbody>
+              </table>
+            </div>` : `<div class="empty-state" style="padding:20px"><p style="margin:0">Nothing logged on ${S.formatDateShort(d)} yet.</p></div>`}
+        </div>
+      </div>`;
+  }
+
+  // 3. Subjects & Syllabus Tracker
+  function subjects(ctx) {
+    const { data, subjectFilter } = ctx;
+    const active = data.subjects.filter(s => !s.archived);
+    const archived = data.subjects.filter(s => s.archived);
+    const allStats = S.computeStats(data, null, null);
+    const filter = subjectFilter || 'all';
+    const visibleChapters = filter === 'all' ? data.chapters : data.chapters.filter(c => c.subjectId === filter);
+
+    return `
+      <div class="page-header">
+        <div>
+          <h1>Subjects & Syllabus</h1>
+          <p>Organize subjects, track chapter mastery, and keep notes in one place.</p>
+        </div>
+        <div class="row-wrap">
+          <button class="btn" data-action="open-add-subject">${I('plus')} Add Subject</button>
+          <button class="btn btn-primary" data-action="open-add-chapter">${I('plus')} Add Chapter</button>
+        </div>
+      </div>
+
+      <div class="stack">
+        <div class="grid-3">
+          ${active.map(sub => {
+            const chs = data.chapters.filter(c => c.subjectId === sub.id);
+            const mastered = chs.filter(c => c.status === 'Mastered' || c.status === 'Revised').length;
+            const chPct = chs.length ? Math.round((mastered / chs.length) * 100) : 0;
+            const st = allStats.bySub[sub.id] || { minutes: 0, questions: 0, correct: 0 };
+            const acc = st.questions > 0 ? Math.round((st.correct / st.questions) * 100) + '%' : '—';
+            return `
+              <div class="card">
+                <div class="between" style="margin-bottom:10px">
+                  <div class="row" style="gap:8px;min-width:0">
+                    <span class="subject-dot" style="background:${esc(sub.color)}"></span>
+                    <strong style="font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(sub.name)}</strong>
+                  </div>
+                  <button class="btn btn-ghost btn-icon btn-sm" data-action="toggle-archive-subject" data-id="${esc(sub.id)}" title="Archive subject" aria-label="Archive ${esc(sub.name)}">${I('x')}</button>
+                </div>
+                <div class="grid-2" style="gap:8px;margin-bottom:12px">
+                  <div>
+                    <div style="font-size:11px;color:var(--text-muted)">Total Time</div>
+                    <div class="mono" style="font-size:15px;font-weight:650">${S.hm(st.minutes)}</div>
+                  </div>
+                  <div>
+                    <div style="font-size:11px;color:var(--text-muted)">Accuracy</div>
+                    <div class="mono" style="font-size:15px;font-weight:650">${acc}</div>
+                  </div>
+                </div>
+                <div class="between" style="font-size:12px;color:var(--text-muted);margin-bottom:5px">
+                  <span>Syllabus (${mastered}/${chs.length})</span>
+                  <span class="mono">${chPct}%</span>
+                </div>
+                <div class="progress ${chPct >= 100 && chs.length ? 'ok' : ''}"><span style="width:${chPct}%"></span></div>
+              </div>`;
+          }).join('')}
+        </div>
+
+        <div class="card">
+          <div class="card-header" style="flex-wrap:wrap">
+            <div>
+              <h2 class="card-title">Syllabus Chapters</h2>
+              <p class="card-subtitle">${data.chapters.length} chapters tracked</p>
+            </div>
+            <div class="tabs">
+              <button class="tab-btn ${filter === 'all' ? 'active' : ''}" data-action="filter-subject" data-id="all">All</button>
+              ${active.map(s => `<button class="tab-btn ${filter === s.id ? 'active' : ''}" data-action="filter-subject" data-id="${esc(s.id)}">${esc(s.name)}</button>`).join('')}
+            </div>
+          </div>
+          ${visibleChapters.length ? `
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>Chapter</th><th>Subject</th><th>Status</th><th>Confidence</th><th>Notes</th><th></th></tr></thead>
+                <tbody>
+                  ${visibleChapters.map(ch => {
+                    const sub = getSub(data, ch.subjectId);
+                    const badgeCls = ch.status === 'Mastered' ? 'badge-ok' : ch.status === 'Revised' ? 'badge-accent' : ch.status === 'In Progress' ? 'badge-warn' : '';
+                    return `
+                      <tr>
+                        <td style="font-weight:550">
+                          ${esc(ch.name)}
+                          ${ch.url ? `<a href="${esc(ch.url)}" target="_blank" rel="noopener noreferrer" style="margin-left:6px;vertical-align:middle" aria-label="Open resource">${I('external')}</a>` : ''}
+                        </td>
+                        <td><span class="row" style="gap:6px"><span class="subject-dot" style="background:${esc(sub.color)}"></span>${esc(sub.name)}</span></td>
+                        <td>
+                          <select class="select" style="min-height:30px;padding:2px 8px;font-size:12px;width:130px" data-action="chapter-status" data-id="${esc(ch.id)}">
+                            ${['Not Started', 'In Progress', 'Revised', 'Mastered'].map(st => `<option value="${st}" ${ch.status === st ? 'selected' : ''}>${st}</option>`).join('')}
+                          </select>
+                        </td>
+                        <td><span class="badge ${badgeCls} mono">${ch.confidence || 3}/5</span></td>
+                        <td style="color:var(--text-secondary);max-width:260px">${esc(ch.notes || '—')}</td>
+                        <td style="text-align:right">
+                          <button class="btn btn-ghost btn-icon btn-sm" data-action="delete-chapter" data-id="${esc(ch.id)}" aria-label="Delete chapter">${I('trash')}</button>
+                        </td>
+                      </tr>`;
+                  }).join('')}
+                </tbody>
+              </table>
+            </div>` : `<div class="empty-state" style="padding:24px"><p style="margin:0">No chapters added yet for this filter.</p></div>`}
+        </div>
+
+        ${archived.length ? `
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Archived / Inactive Subjects</h2>
+                <p class="card-subtitle">Historical data preserved. Restore whenever you enter that exam phase.</p>
+              </div>
+            </div>
+            <div class="row-wrap">
+              ${archived.map(s => `
+                <button class="btn btn-sm" data-action="toggle-archive-subject" data-id="${esc(s.id)}">
+                  <span class="subject-dot" style="background:${esc(s.color)}"></span> ${esc(s.name)} · Restore
+                </button>`).join('')}
+            </div>
+          </div>` : ''}
+      </div>`;
+  }
+
+  function formatClock(sec) {
+    const s = Math.max(0, Math.floor(sec));
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const r = s % 60;
+    if (h > 0) {
+      return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+    }
+    return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+  }
+
+  // 4. Focus Center
+  function focus(ctx) {
+    const { data, timer } = ctx;
+    const cfg = {
+      focusMin: Math.max(1, Number(data.focusConfig && data.focusConfig.focusMin) || 50),
+      breakMin: Math.max(0, Number(data.focusConfig && data.focusConfig.breakMin) || 10),
+      rounds: Math.max(1, Math.min(12, Number(data.focusConfig && data.focusConfig.rounds) || 3)),
+      autoStart: !(data.focusConfig && data.focusConfig.autoStart === false),
+      sound: !(data.focusConfig && data.focusConfig.sound === false)
+    };
+    const fH = Math.floor(cfg.focusMin / 60);
+    const fM = cfg.focusMin % 60;
+    const bH = Math.floor(cfg.breakMin / 60);
+    const bM = cfg.breakMin % 60;
+
+    const activeSubs = data.subjects.filter(s => !s.archived);
+    const curSub = activeSubs.find(s => s.id === timer.subjectId) || activeSubs[0] || { id: '', name: 'Study', color: '#1f4db8' };
+    const today = S.todayYMD();
+    const todayMin = S.computeStats(data, today, today).minutes;
+    const goalMin = (data.dailyGoalHours || 6) * 60;
+    const goalPct = Math.min(100, Math.round((todayMin / Math.max(1, goalMin)) * 100));
+
+    const isPomo = timer.mode === 'pomodoro';
+    const phase = isPomo ? timer.phase : 'focus';
+    const displaySec = isPomo ? Math.max(0, timer.targetSec - timer.elapsedSec) : timer.elapsedSec;
+    const isLong = displaySec >= 3600;
+    const clockText = formatClock(displaySec);
+    const progress = isPomo
+      ? Math.min(1, timer.elapsedSec / Math.max(1, timer.targetSec))
+      : Math.min(1, (timer.elapsedSec % 3600) / 3600);
+    const r = 122, c = 2 * Math.PI * r;
+    const dashOffset = c * (1 - progress);
+    const ringColor = phase === 'break' ? 'var(--ok)' : (timer.running ? 'var(--accent)' : 'var(--border-strong)');
+
+    const presets = [
+      { f: 25, b: 5, r: 4, label: '25 / 5' },
+      { f: 50, b: 10, r: 3, label: '50 / 10' },
+      { f: 90, b: 20, r: 2, label: '90 / 20' },
+      { f: 180, b: 60, r: 2, label: '3h / 1h' }
+    ];
+
+    const subLabel = timer.goalNote
+      ? esc(timer.goalNote)
+      : (timer.running
+          ? (phase === 'break' ? 'Step away & recharge' : esc(curSub.name))
+          : (timer.elapsedSec > 0 ? 'Paused' : 'Ready to begin'));
+
+    const roundDots = isPomo
+      ? `<div class="round-dots" aria-label="Round ${timer.round} of ${cfg.rounds}">
+          ${Array.from({ length: cfg.rounds }, (_, i) => {
+            const idx = i + 1;
+            const cls = idx < timer.round ? 'done' : idx === timer.round ? 'active' : '';
+            return `<span class="round-dot ${cls}"></span>`;
+          }).join('')}
+        </div>`
+      : '';
+
+    return `
+      <div class="page-header focus-hide-full">
+        <div>
+          <h1>Focus Center</h1>
+          <p>Custom Pomodoro cycles (from 25m sprints up to 3h+ deep blocks) and distraction-free fullscreen mode.</p>
+        </div>
+        <button class="btn" data-action="toggle-fullscreen">${I('maximize')} Fullscreen Studio</button>
+      </div>
+
+      <div class="grid-main-side focus-studio-grid">
+        <div class="card focus-panel" data-phase="${phase}">
+          <div class="focus-fs-chrome">
+            <div class="focus-fs-subject">
+              <span class="subject-dot" style="background:${esc(curSub.color)}"></span>
+              <span>${esc(curSub.name)}</span>
+              ${isPomo ? `<span class="mono" style="color:var(--text-muted)">· Round ${timer.round}/${cfg.rounds}</span>` : ''}
+            </div>
+            <div class="row" style="gap:8px">
+              <button class="btn btn-icon btn-sm" data-action="timer-toggle-sound" aria-label="${cfg.sound ? 'Mute chime' : 'Enable chime'}" title="${cfg.sound ? 'Sound on' : 'Muted'}">
+                ${cfg.sound ? I('volume') : I('volumeX')}
+              </button>
+              <button class="btn btn-sm" data-action="toggle-fullscreen">${I('minimize')} Exit · Esc</button>
+            </div>
+          </div>
+
+          <div class="focus-toolbar focus-hide-full">
+            <div class="tabs">
+              <button class="tab-btn ${isPomo ? 'active' : ''}" data-action="timer-mode" data-mode="pomodoro">Pomodoro</button>
+              <button class="tab-btn ${!isPomo ? 'active' : ''}" data-action="timer-mode" data-mode="stopwatch">Stopwatch</button>
+            </div>
+            ${isPomo ? `
+              <div class="tabs">
+                ${presets.map(p => {
+                  const active = cfg.focusMin === p.f && cfg.breakMin === p.b;
+                  return `<button class="tab-btn focus-preset-btn ${active ? 'active' : ''}" data-action="timer-preset" data-focus="${p.f}" data-break="${p.b}" data-rounds="${p.r}">${p.label}</button>`;
+                }).join('')}
+              </div>` : ''}
+          </div>
+
+          <div class="focus-center-stage">
+            <div class="focus-phase-pill" id="focus-phase-pill">
+              <span class="focus-phase-dot"></span>
+              <span>${isPomo ? `${phase === 'break' ? 'Break' : 'Focus'} · Round ${timer.round} of ${cfg.rounds}` : 'Stopwatch'}</span>
+            </div>
+
+            <div class="focus-ring-wrap">
+              <svg viewBox="0 0 268 268" aria-label="Focus timer ring">
+                <circle cx="134" cy="134" r="${r}" fill="none" stroke="var(--chart-track)" stroke-width="7" />
+                <circle id="focus-ring-arc" cx="134" cy="134" r="${r}" fill="none" stroke="${ringColor}"
+                  stroke-width="7" stroke-linecap="round" stroke-dasharray="${c.toFixed(2)}" stroke-dashoffset="${dashOffset.toFixed(2)}"
+                  style="transition:stroke-dashoffset 0.35s linear, stroke 0.25s ease" />
+              </svg>
+              <div class="focus-time-overlay">
+                <div class="focus-time ${isLong ? 'long' : ''}" id="focus-clock">${clockText}</div>
+                <div class="focus-phase-label" id="focus-sub-label">${subLabel}</div>
+              </div>
+            </div>
+
+            ${roundDots}
+
+            <div class="focus-meta-inputs focus-hide-full">
+              <select class="select" data-action="timer-subject" aria-label="Select subject">
+                ${activeSubs.map(s => `<option value="${esc(s.id)}" ${timer.subjectId === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}
+              </select>
+              <input class="input" type="text" data-action="timer-goal-note" value="${esc(timer.goalNote || '')}" placeholder="Session focus note (optional)" aria-label="Session focus note">
+            </div>
+
+            <div class="focus-controls">
+              <button class="btn btn-primary" data-action="timer-toggle">
+                ${timer.running ? `${I('pause')} Pause` : `${I('play')} ${timer.elapsedSec > 0 ? 'Resume' : 'Start'}`}
+              </button>
+              ${isPomo ? `<button class="btn" data-action="timer-skip" title="Skip to next phase">${I('skip')} ${phase === 'break' ? 'Next Focus' : 'Break'}</button>` : ''}
+              <button class="btn" data-action="timer-log" ${(phase === 'break' || timer.elapsedSec < 30) ? 'disabled' : ''}>${I('check')} Save</button>
+              <button class="btn" data-action="timer-reset" ${timer.elapsedSec === 0 ? 'disabled' : ''}>${I('reset')} Reset</button>
+            </div>
+          </div>
+
+          <div class="focus-fs-hint">
+            <span><span class="kbd">Space</span>Start / Pause</span>
+            <span><span class="kbd">F</span>Toggle Fullscreen</span>
+            <span><span class="kbd">Esc</span>Exit</span>
+          </div>
+        </div>
+
+        <div class="stack focus-hide-full">
+          <div class="card">
+            <div class="card-header" style="margin-bottom:10px">
+              <div>
+                <h2 class="card-title">Custom Pomodoro</h2>
+                <p class="card-subtitle">Set any focus & break duration (hours + minutes)</p>
+              </div>
+            </div>
+            <form id="pomo-config-form" class="stack" style="gap:12px">
+              <div class="field">
+                <label>Focus duration</label>
+                <div class="focus-hm-row">
+                  <div class="input-suffix"><input name="focusH" type="number" min="0" max="12" class="input mono" value="${fH}" aria-label="Focus hours"><span>hr</span></div>
+                  <div class="input-suffix"><input name="focusM" type="number" min="0" max="59" class="input mono" value="${fM}" aria-label="Focus minutes"><span>min</span></div>
+                </div>
+              </div>
+              <div class="field">
+                <label>Break duration</label>
+                <div class="focus-hm-row">
+                  <div class="input-suffix"><input name="breakH" type="number" min="0" max="6" class="input mono" value="${bH}" aria-label="Break hours"><span>hr</span></div>
+                  <div class="input-suffix"><input name="breakM" type="number" min="0" max="59" class="input mono" value="${bM}" aria-label="Break minutes"><span>min</span></div>
+                </div>
+              </div>
+              <div class="field">
+                <label for="pomo-rounds">Rounds per cycle</label>
+                <input id="pomo-rounds" name="rounds" type="number" min="1" max="12" class="input mono" value="${cfg.rounds}">
+              </div>
+              <div>
+                <label class="toggle-row">
+                  <span>Auto-start breaks & next round</span>
+                  <input type="checkbox" class="switch" name="autoStart" ${cfg.autoStart ? 'checked' : ''}>
+                </label>
+                <label class="toggle-row">
+                  <span>Gentle chime on phase switch</span>
+                  <input type="checkbox" class="switch" name="sound" ${cfg.sound ? 'checked' : ''}>
+                </label>
+              </div>
+              <button type="submit" class="btn btn-primary" style="width:100%">Apply Pomodoro Settings</button>
+            </form>
+          </div>
+
+          <div class="card">
+            <div class="card-header" style="margin-bottom:10px">
+              <div>
+                <h2 class="card-title">Cycle Plan</h2>
+                <p class="card-subtitle">Total focus: <span class="mono">${S.hm(cfg.focusMin * cfg.rounds)}</span></p>
+              </div>
+              <span class="badge mono">${cfg.rounds}×</span>
+            </div>
+            <div class="cycle-preview">
+              ${Array.from({ length: Math.min(cfg.rounds, 4) }, (_, i) => {
+                const idx = i + 1;
+                return `<div class="cycle-row ${isPomo && timer.round === idx ? 'active' : ''}">
+                  <span>Round ${idx}</span>
+                  <span class="mono">${S.hm(cfg.focusMin)} focus → ${cfg.breakMin > 0 ? S.hm(cfg.breakMin) + ' break' : 'no break'}</span>
+                </div>`;
+              }).join('')}
+              ${cfg.rounds > 4 ? `<div style="font-size:11.5px;color:var(--text-muted);text-align:center">+ ${cfg.rounds - 4} more rounds</div>` : ''}
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="between" style="margin-bottom:10px">
+              <div>
+                <h2 class="card-title">Today's Study Goal</h2>
+                <p class="card-subtitle">${S.hm(todayMin)} completed of ${data.dailyGoalHours}h target</p>
+              </div>
+              <span class="badge ${goalPct >= 100 ? 'badge-ok' : 'badge-accent'} mono">${goalPct}%</span>
+            </div>
+            <div class="progress lg ${goalPct >= 100 ? 'ok' : ''}"><span style="width:${goalPct}%"></span></div>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  // 5. Test Log & Mistake Notebook
+  function tests(ctx) {
+    const { data, testTab, mistakeFilter } = ctx;
+    const tab = testTab || 'tests';
+    const mFilter = mistakeFilter || 'open';
+
+    const sortedTests = [...data.tests].sort((a, b) => a.date.localeCompare(b.date));
+    const trendPts = sortedTests.map((t, i) => {
+      const pct = t.maxScore > 0 ? Math.round((t.score / t.maxScore) * 100) : 0;
+      return { label: `T${i + 1}`, value: pct, title: `${t.name}: ${t.score}/${t.maxScore} (${pct}%)` };
+    });
+
+    const visibleMistakes = data.mistakes.filter(m => {
+      if (mFilter === 'open') return !m.reviewed;
+      if (mFilter === 'reviewed') return m.reviewed;
+      return true;
+    });
+    const openCount = data.mistakes.filter(m => !m.reviewed).length;
+
+    return `
+      <div class="page-header">
+        <div>
+          <h1>Tests & Mistake Notebook</h1>
+          <p>Marking scheme: <span class="mono">+${data.marking.correct}/${data.marking.incorrect < 0 ? '−' + Math.abs(data.marking.incorrect) : data.marking.incorrect}</span> · Review every error before your next mock.</p>
+        </div>
+        <div class="row-wrap">
+          <button class="btn" data-action="open-add-mistake">${I('plus')} Log Mistake</button>
+          <button class="btn btn-primary" data-action="open-add-test">${I('plus')} Add Test Report</button>
+        </div>
+      </div>
+
+      <div class="stack">
+        <div class="tabs">
+          <button class="tab-btn ${tab === 'tests' ? 'active' : ''}" data-action="set-test-tab" data-tab="tests">Mock & Test Reports (${data.tests.length})</button>
+          <button class="tab-btn ${tab === 'mistakes' ? 'active' : ''}" data-action="set-test-tab" data-tab="mistakes">Mistake Notebook (${openCount} open)</button>
+        </div>
+
+        ${tab === 'tests' ? `
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Score Trend (%)</h2>
+                <p class="card-subtitle">Percentage score across logged tests</p>
+              </div>
+            </div>
+            ${C.lineChart(trendPts, { height: 175 })}
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">Recorded Tests</h2>
+            </div>
+            ${data.tests.length ? `
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead><tr><th>Date</th><th>Test</th><th>Scope</th><th class="num">Score</th><th class="num">Accuracy</th><th class="num">Time</th><th></th></tr></thead>
+                  <tbody>
+                    ${[...sortedTests].reverse().map(t => {
+                      const sub = getSub(data, t.subjectId);
+                      const acc = t.attempted > 0 ? Math.round((t.correct / t.attempted) * 100) + '%' : '—';
+                      return `
+                        <tr>
+                          <td class="mono">${S.formatDateShort(t.date)}</td>
+                          <td>
+                            <div style="font-weight:550">${esc(t.name)}</div>
+                            ${t.notes ? `<div style="font-size:12px;color:var(--text-muted)">${esc(t.notes)}</div>` : ''}
+                          </td>
+                          <td><span class="badge">${esc(sub.name)}</span></td>
+                          <td class="num"><strong>${t.score}</strong>/${t.maxScore}</td>
+                          <td class="num">${acc}</td>
+                          <td class="num">${t.minutes ? S.hm(t.minutes) : '—'}</td>
+                          <td style="text-align:right">
+                            <button class="btn btn-ghost btn-icon btn-sm" data-action="delete-test" data-id="${esc(t.id)}" aria-label="Delete test">${I('trash')}</button>
+                          </td>
+                        </tr>`;
+                    }).join('')}
+                  </tbody>
+                </table>
+              </div>` : `<div class="empty-state"><p>No test reports recorded yet.</p><button class="btn btn-primary" data-action="open-add-test">${I('plus')} Add First Test</button></div>`}
+          </div>` : `
+          <div class="card">
+            <div class="card-header" style="flex-wrap:wrap">
+              <div>
+                <h2 class="card-title">Mistake Notebook</h2>
+                <p class="card-subtitle">Classify errors as Conceptual, Silly Mistake, Time Pressure, or Unattempted.</p>
+              </div>
+              <div class="tabs">
+                <button class="tab-btn ${mFilter === 'open' ? 'active' : ''}" data-action="filter-mistakes" data-filter="open">Open (${openCount})</button>
+                <button class="tab-btn ${mFilter === 'reviewed' ? 'active' : ''}" data-action="filter-mistakes" data-filter="reviewed">Reviewed</button>
+                <button class="tab-btn ${mFilter === 'all' ? 'active' : ''}" data-action="filter-mistakes" data-filter="all">All</button>
+              </div>
+            </div>
+            ${visibleMistakes.length ? `
+              <div class="list">
+                ${visibleMistakes.map(m => {
+                  const sub = getSub(data, m.subjectId);
+                  const tagCls = m.tag === 'Conceptual' ? 'badge-bad' : m.tag === 'Time Pressure' ? 'badge-warn' : 'badge-accent';
+                  return `
+                    <div class="list-item">
+                      <div class="list-item-main" style="align-items:flex-start">
+                        <button class="check-btn ${m.reviewed ? 'done' : ''}" data-action="toggle-mistake" data-id="${esc(m.id)}" style="margin-top:2px" aria-label="Mark mistake reviewed">
+                          ${m.reviewed ? I('check') : ''}
+                        </button>
+                        <div style="min-width:0;flex:1">
+                          <div class="row-wrap" style="gap:6px;margin-bottom:4px">
+                            <span class="badge ${tagCls}">${esc(m.tag)}</span>
+                            <span class="badge">${esc(sub.name)}</span>
+                            <span style="font-size:11.5px;color:var(--text-muted)" class="mono">${S.formatDateShort(m.date)}</span>
+                          </div>
+                          <div class="item-title ${m.reviewed ? 'done' : ''}" style="font-weight:500">${esc(m.prompt)}</div>
+                        </div>
+                      </div>
+                      <button class="btn btn-ghost btn-icon btn-sm" data-action="delete-mistake" data-id="${esc(m.id)}" aria-label="Delete mistake">${I('trash')}</button>
+                    </div>`;
+                }).join('')}
+              </div>` : `<div class="empty-state" style="padding:24px"><p style="margin:0">No mistakes in this view. Keep reviewing cleanly.</p></div>`}
+          </div>`}
+      </div>`;
+  }
+
+  // 6. Analytics & Report
+  function analytics(ctx) {
+    const { data, student, range } = ctx;
+    const days = range || 14;
+    const today = S.todayYMD();
+    const from = days === 0 ? null : S.addDays(today, -(days - 1));
+    const st = S.computeStats(data, from, today);
+
+    const chartDays = days === 0 ? 14 : Math.min(days, 30);
+    const barItems = [];
+    for (let i = chartDays - 1; i >= 0; i--) {
+      const d = S.addDays(today, -i);
+      const mins = (st.byDate[d] && st.byDate[d].minutes) || 0;
+      barItems.push({
+        label: chartDays <= 14 ? S.formatDateShort(d).replace(/\s.*/, '') : S.formatDateShort(d).split(' ')[0],
+        value: Number((mins / 60).toFixed(1)),
+        highlight: mins >= (data.dailyGoalHours || 6) * 60,
+        title: `${S.formatDateShort(d)}: ${S.hm(mins)}`
+      });
+    }
+
+    const activeSubs = data.subjects.filter(s => !s.archived || (st.bySub[s.id] && st.bySub[s.id].minutes > 0));
+    const maxSubMin = Math.max(1, ...activeSubs.map(s => (st.bySub[s.id] && st.bySub[s.id].minutes) || 0));
+
+    return `
+      <div class="page-header">
+        <div>
+          <h1>Analytics & Report</h1>
+          <p>Study performance summary for <strong>${esc(student.name)}</strong> (${esc(data.trackName)})</p>
+        </div>
+        <div class="row-wrap no-print">
+          <div class="tabs">
+            ${[[7, '7d'], [14, '14d'], [30, '30d'], [0, 'All']].map(([v, l]) => `<button class="tab-btn ${days === v ? 'active' : ''}" data-action="set-range" data-range="${v}">${l}</button>`).join('')}
+          </div>
+          <button class="btn" data-action="copy-report">${I('copy')} Copy Report</button>
+          <button class="btn btn-primary" data-action="print-report">${I('printer')} Print</button>
+        </div>
+      </div>
+
+      <div class="stack">
+        <div class="grid-4">
+          <div class="kpi"><div class="kpi-label"><span>Total Time</span>${I('timer')}</div><div class="kpi-value">${S.hm(st.minutes)}</div><div class="kpi-meta">${st.sessions.length} study blocks</div></div>
+          <div class="kpi"><div class="kpi-label"><span>Daily Average</span>${I('chart')}</div><div class="kpi-value">${S.hm(st.minutes / Math.max(1, Object.keys(st.byDate).length))}</div><div class="kpi-meta">${Object.keys(st.byDate).length} active days</div></div>
+          <div class="kpi"><div class="kpi-label"><span>Questions Solved</span>${I('fileCheck')}</div><div class="kpi-value">${st.questions}</div><div class="kpi-meta">${st.correct} correct answers</div></div>
+          <div class="kpi"><div class="kpi-label"><span>Accuracy</span>${I('target')}</div><div class="kpi-value">${st.accuracy === null ? '—' : st.accuracy + '%'}</div><div class="kpi-meta">${data.tests.length} tests recorded</div></div>
+        </div>
+
+        <div class="grid-main-side">
+          <div class="card">
+            <div class="card-header"><h2 class="card-title">Study Hours per Day</h2></div>
+            ${C.barChart(barItems, { unit: 'h', minMax: data.dailyGoalHours || 4, height: 195 })}
+          </div>
+          <div class="card">
+            <div class="card-header"><h2 class="card-title">Time by Subject</h2></div>
+            <div class="list">
+              ${activeSubs.map(sub => {
+                const subMin = (st.bySub[sub.id] && st.bySub[sub.id].minutes) || 0;
+                const w = Math.round((subMin / maxSubMin) * 100);
+                return `
+                  <div class="list-item" style="display:block;padding:10px 0">
+                    <div class="between" style="margin-bottom:5px;font-size:13px">
+                      <span class="row" style="gap:7px"><span class="subject-dot" style="background:${esc(sub.color)}"></span>${esc(sub.name)}</span>
+                      <span class="mono">${S.hm(subMin)}</span>
+                    </div>
+                    <div class="progress"><span style="width:${w}%;background:${esc(sub.color)}"></span></div>
+                  </div>`;
+              }).join('')}
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header"><h2 class="card-title">Subject Breakdown</h2></div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead><tr><th>Subject</th><th class="num">Sessions</th><th class="num">Time</th><th class="num">Questions</th><th class="num">Correct</th><th class="num">Accuracy</th></tr></thead>
+              <tbody>
+                ${activeSubs.map(sub => {
+                  const row = st.bySub[sub.id] || { sessions: 0, minutes: 0, questions: 0, correct: 0 };
+                  const acc = row.questions > 0 ? Math.round((row.correct / row.questions) * 100) + '%' : '—';
+                  return `
+                    <tr>
+                      <td><span class="row" style="gap:7px"><span class="subject-dot" style="background:${esc(sub.color)}"></span>${esc(sub.name)}</span></td>
+                      <td class="num">${row.sessions}</td>
+                      <td class="num">${S.hm(row.minutes)}</td>
+                      <td class="num">${row.questions}</td>
+                      <td class="num">${row.correct}</td>
+                      <td class="num">${acc}</td>
+                    </tr>`;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  // 7. Habits & Rewards (generalized from French + XP Store)
+  function habits(ctx) {
+    const { data } = ctx;
+    const today = S.todayYMD();
+    const xp = S.xpBalance(data);
+    const streak = S.computeStreak(data);
+
+    return `
+      <div class="page-header">
+        <div>
+          <h1>Habits & Consistency</h1>
+          <p>Build repeatable daily habits alongside core subjects—editorials, language, flashcards, sketching, or exercise.</p>
+        </div>
+        <button class="btn btn-primary" data-action="open-add-habit">${I('plus')} Add Habit</button>
+      </div>
+
+      <div class="stack">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Daily Habits · ${S.formatDateShort(today)}</h2>
+              <p class="card-subtitle">Track non-syllabus routines that compound over exam season.</p>
+            </div>
+          </div>
+          ${data.habits.length ? `
+            <div class="list">
+              ${data.habits.map(h => {
+                const doneVal = (h.logs && h.logs[today]) || 0;
+                const done = doneVal >= h.target;
+                const last7 = [6, 5, 4, 3, 2, 1, 0].map(i => {
+                  const d = S.addDays(today, -i);
+                  return (h.logs && h.logs[d] >= h.target);
+                });
+                return `
+                  <div class="list-item">
+                    <div class="list-item-main">
+                      <button class="check-btn ${done ? 'done' : ''}" data-action="toggle-habit" data-id="${esc(h.id)}" aria-label="Toggle ${esc(h.name)}">
+                        ${done ? I('check') : ''}
+                      </button>
+                      <div style="min-width:0;flex:1">
+                        <div class="item-title ${done ? 'done' : ''}">${esc(h.name)}</div>
+                        <div class="item-meta mono">Target: ${h.target} ${esc(h.unit)}/day · Last 7d: ${last7.filter(Boolean).length}/7</div>
+                      </div>
+                    </div>
+                    <div class="row" style="gap:4px">
+                      ${last7.map(ok => `<span style="width:9px;height:9px;border-radius:3px;background:${ok ? 'var(--ok)' : 'var(--chart-track)'}" title="${ok ? 'Done' : 'Missed'}"></span>`).join('')}
+                      <button class="btn btn-ghost btn-icon btn-sm" data-action="delete-habit" data-id="${esc(h.id)}" style="margin-left:8px" aria-label="Delete habit">${I('trash')}</button>
+                    </div>
+                  </div>`;
+              }).join('')}
+            </div>` : `<div class="empty-state" style="padding:24px"><p style="margin:0">No habits configured yet.</p></div>`}
+        </div>
+
+        ${data.gamification ? `
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Streak Protection</h2>
+                  <p class="card-subtitle">Current streak: <strong>${streak.current} days</strong> · Spendable: <strong class="mono">${xp.balance.toLocaleString('en-IN')} XP</strong></p>
+                </div>
+              </div>
+              <div class="list">
+                <div class="list-item">
+                  <div>
+                    <div class="item-title">Streak Freeze</div>
+                    <div class="item-meta">Protects your streak if you miss one day. Owned: <span class="mono">${data.shop.freezes}</span></div>
+                  </div>
+                  <button class="btn btn-sm btn-primary" data-action="buy-freeze" ${xp.balance < 1000 ? 'disabled' : ''}>1,000 XP</button>
+                </div>
+                <div class="list-item">
+                  <div>
+                    <div class="item-title">Holiday Pass</div>
+                    <div class="item-meta">Marks today as a planned rest day without breaking your streak.</div>
+                  </div>
+                  <button class="btn btn-sm" data-action="buy-holiday" ${xp.balance < 600 ? 'disabled' : ''}>600 XP</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header"><h2 class="card-title">Recent XP Ledger</h2></div>
+              ${data.xpLedger.length ? `
+                <div class="table-wrap">
+                  <table class="data-table">
+                    <thead><tr><th>Date</th><th>Reason</th><th class="num">XP</th></tr></thead>
+                    <tbody>
+                      ${[...data.xpLedger].reverse().slice(0, 6).map(e => `
+                        <tr>
+                          <td class="mono">${S.formatDateShort(e.date)}</td>
+                          <td>${esc(e.reason)}</td>
+                          <td class="num" style="color:${e.xp >= 0 ? 'var(--ok)' : 'var(--bad)'}">${e.xp >= 0 ? '+' : ''}${e.xp}</td>
+                        </tr>`).join('')}
+                    </tbody>
+                  </table>
+                </div>` : `<p style="color:var(--text-muted);font-size:13px">Log sessions to start earning XP.</p>`}
+            </div>
+          </div>` : `
+          <div class="notice info">${I('info')}<span>XP & Streak Store are currently hidden (minimalist mode). Re-enable them anytime in Settings.</span></div>`}
+      </div>`;
+  }
+
+  // 8. Study Circle (Multi-Student Profiles & Cohort)
+  function circle(ctx) {
+    const { index } = ctx;
+    const today = S.todayYMD();
+    const weekStart = S.addDays(today, -6);
+    const rows = index.students.map(stu => {
+      const d = S.loadStudentData(stu.id);
+      const st = S.computeStats(d, weekStart, today);
+      const streak = S.computeStreak(d);
+      return { stu, d, weekMin: st.minutes, acc: st.accuracy, streak: streak.current, tests: d.tests.length };
+    }).sort((a, b) => b.weekMin - a.weekMin);
+
+    return `
+      <div class="page-header">
+        <div>
+          <h1>Study Circle & Profiles</h1>
+          <p>Switch between students or add a new aspirant—each profile has isolated subjects, targets, and history.</p>
+        </div>
+        <button class="btn btn-primary" data-action="open-add-student">${I('plus')} Add Student</button>
+      </div>
+
+      <div class="stack">
+        <div class="notice info">
+          ${I('shield')}
+          <span>Profiles are currently stored separately inside this browser via a modular <strong>StorageAdapter</strong>. Connect Firebase Auth + Firestore later to let students sign in from any phone or laptop with real cloud sync.</span>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">All Student Workspaces (${rows.length})</h2>
+              <p class="card-subtitle">7-day consistency overview across local profiles</p>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead><tr><th>Student</th><th>Exam Track</th><th class="num">7d Time</th><th class="num">7d Accuracy</th><th class="num">Streak</th><th class="num">Tests</th><th style="text-align:right">Action</th></tr></thead>
+              <tbody>
+                ${rows.map(r => {
+                  const isActive = r.stu.id === index.activeId;
+                  return `
+                    <tr>
+                      <td>
+                        <div class="row" style="gap:10px">
+                          <span class="avatar">${esc(S.initials(r.stu.name))}</span>
+                          <div>
+                            <div style="font-weight:600">${esc(r.stu.name)} ${isActive ? '<span class="badge badge-accent" style="margin-left:4px">Active</span>' : ''}</div>
+                            <div style="font-size:11.5px;color:var(--text-muted)">Target ${esc(r.stu.targetYear || '2027')}</div>
+                          </div>
+                        </div>
+                      </td>
+                      <td><span class="badge">${esc(r.d.trackName)}</span></td>
+                      <td class="num">${S.hm(r.weekMin)}</td>
+                      <td class="num">${r.acc === null ? '—' : r.acc + '%'}</td>
+                      <td class="num">${r.streak}d</td>
+                      <td class="num">${r.tests}</td>
+                      <td style="text-align:right">
+                        <div class="row" style="justify-content:flex-end;gap:6px">
+                          ${isActive ? '' : `<button class="btn btn-sm btn-primary" data-action="switch-student" data-id="${esc(r.stu.id)}">Switch</button>`}
+                          ${rows.length > 1 ? `<button class="btn btn-ghost btn-icon btn-sm" data-action="delete-student" data-id="${esc(r.stu.id)}" aria-label="Remove ${esc(r.stu.name)}">${I('trash')}</button>` : ''}
+                        </div>
+                      </td>
+                    </tr>`;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  // 9. History
+  function history(ctx) {
+    const { data, historyQuery } = ctx;
+    const q = (historyQuery || '').trim().toLowerCase();
+    const list = [...data.sessions]
+      .filter(s => {
+        if (!q) return true;
+        const sub = getSub(data, s.subjectId);
+        return (sub.name + ' ' + s.activity + ' ' + (s.chapter || '') + ' ' + (s.notes || '') + ' ' + s.date).toLowerCase().includes(q);
+      })
+      .sort((a, b) => b.date.localeCompare(a.date) || (b.createdAt || 0) - (a.createdAt || 0));
+
+    return `
+      <div class="page-header">
+        <div>
+          <h1>Study History</h1>
+          <p>${data.sessions.length} total recorded sessions</p>
+        </div>
+        <div class="row-wrap">
+          <input class="input" type="search" value="${esc(historyQuery || '')}" placeholder="Filter by subject, topic, date…" data-action="history-search" style="width:250px">
+          <button class="btn btn-primary" data-action="open-log-session">${I('plus')} Log Session</button>
+        </div>
+      </div>
+
+      <div class="card">
+        ${list.length ? `
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead><tr><th>Date</th><th>Subject</th><th>Activity</th><th>Topic / Notes</th><th class="num">Time</th><th class="num">Qs</th><th></th></tr></thead>
+              <tbody>
+                ${list.map(r => {
+                  const sub = getSub(data, r.subjectId);
+                  return `
+                    <tr>
+                      <td class="mono">${S.formatDateShort(r.date)}</td>
+                      <td><span class="row" style="gap:7px"><span class="subject-dot" style="background:${esc(sub.color)}"></span>${esc(sub.name)}</span></td>
+                      <td><span class="badge">${esc(r.activity)}</span></td>
+                      <td style="color:var(--text-secondary)">${esc(r.chapter || r.notes || '—')}</td>
+                      <td class="num">${S.hm(r.minutes)}</td>
+                      <td class="num">${r.questions ? `${r.correct}/${r.questions}` : '—'}</td>
+                      <td style="text-align:right">
+                        <button class="btn btn-ghost btn-icon btn-sm" data-action="delete-session" data-id="${esc(r.id)}" aria-label="Delete session">${I('trash')}</button>
+                      </td>
+                    </tr>`;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>` : `<div class="empty-state" style="padding:28px"><p style="margin:0">No sessions match your filter.</p></div>`}
+      </div>`;
+  }
+
+  // 10. Settings & Data
+  function settings(ctx) {
+    const { student, data, theme } = ctx;
+    return `
+      <div class="page-header">
+        <div>
+          <h1>Settings & Data</h1>
+          <p>Configure targets, exam milestones, theme, and backups for <strong>${esc(student.name)}</strong>.</p>
+        </div>
+      </div>
+
+      <div class="stack">
+        <div class="grid-2">
+          <div class="card">
+            <h2 class="card-title" style="margin-bottom:14px">Student Profile</h2>
+            <div class="form-grid">
+              <div class="field">
+                <label for="set-name">Display name</label>
+                <input id="set-name" class="input" value="${esc(student.name)}" data-action="update-student-name">
+              </div>
+              <div class="field">
+                <label for="set-year">Target year</label>
+                <input id="set-year" class="input mono" value="${esc(student.targetYear || '2027')}" data-action="update-student-year">
+              </div>
+              <div class="field">
+                <label for="set-goal">Daily study goal (hours)</label>
+                <input id="set-goal" class="input mono" type="number" min="1" max="16" step="0.5" value="${data.dailyGoalHours}" data-action="update-daily-goal">
+              </div>
+              <div class="field">
+                <label for="set-mark">Marking scheme</label>
+                <div class="row" style="gap:6px">
+                  <input class="input mono" type="number" step="0.5" value="${data.marking.correct}" data-action="update-mark-correct" aria-label="Marks for correct">
+                  <span style="color:var(--text-muted)">/</span>
+                  <input class="input mono" type="number" step="0.25" value="${data.marking.incorrect}" data-action="update-mark-incorrect" aria-label="Marks for incorrect">
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2 class="card-title" style="margin-bottom:14px">Appearance & Focus</h2>
+            <div class="list">
+              <div class="list-item">
+                <div>
+                  <div class="item-title">Color Theme</div>
+                  <div class="item-meta">Switch between crisp Light paper and Charcoal Dark.</div>
+                </div>
+                <div class="tabs">
+                  <button class="tab-btn ${theme === 'light' ? 'active' : ''}" data-action="set-theme" data-theme="light">Light</button>
+                  <button class="tab-btn ${theme === 'dark' ? 'active' : ''}" data-action="set-theme" data-theme="dark">Dark</button>
+                </div>
+              </div>
+              <div class="list-item">
+                <div>
+                  <div class="item-title">XP & Streak Store</div>
+                  <div class="item-meta">Turn off gamification for a minimalist study dashboard.</div>
+                </div>
+                <button class="btn btn-sm ${data.gamification ? 'btn-primary' : ''}" data-action="toggle-gamification">
+                  ${data.gamification ? 'Enabled' : 'Hidden'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Exam Phases & Milestones</h2>
+              <p class="card-subtitle">Track upcoming attempts, boards, or mock series dates.</p>
+            </div>
+            <button class="btn btn-sm btn-primary" data-action="open-add-milestone">${I('plus')} Add Milestone</button>
+          </div>
+          <div class="list">
+            ${data.milestones.map(m => `
+              <div class="list-item">
+                <div class="list-item-main">
+                  <button class="check-btn ${m.completed ? 'done' : ''}" data-action="toggle-milestone" data-id="${esc(m.id)}" aria-label="Toggle milestone">${m.completed ? I('check') : ''}</button>
+                  <div>
+                    <div class="item-title ${m.completed ? 'done' : ''}">${esc(m.name)}</div>
+                    <div class="item-meta mono">${S.formatDateShort(m.date)} · ${m.completed ? 'Completed' : (S.daysUntil(m.date) + ' days')}</div>
+                  </div>
+                </div>
+                <button class="btn btn-ghost btn-icon btn-sm" data-action="delete-milestone" data-id="${esc(m.id)}" aria-label="Delete milestone">${I('trash')}</button>
+              </div>`).join('')}
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Data & Backups</h2>
+              <p class="card-subtitle">Export JSON anytime, or import a backup from the original <strong>StudyOS.html (v1)</strong>.</p>
+            </div>
+          </div>
+          <div class="row-wrap">
+            <button class="btn" data-action="export-data">${I('download')} Export Student JSON</button>
+            <label class="btn" style="cursor:pointer">
+              ${I('upload')} Import JSON (v1 or v2)
+              <input type="file" accept="application/json,.json" data-action="import-data" style="display:none">
+            </label>
+            <button class="btn btn-danger" data-action="reset-student-data">${I('trash')} Reset This Student</button>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  return { esc, overview, planner, subjects, focus, tests, analytics, habits, circle, history, settings };
+})();
+
+</script>
+<script>
+// StudyOS v2 Application Controller
+(function () {
+  const S = window.StudyStore;
+  const I = window.StudyIcons.svg;
+  const V = window.StudyViews;
+  const T = window.StudyTracks;
+
+  const NAV = [
+    { group: 'Study', items: [
+      { id: 'overview', label: 'Overview', icon: 'home' },
+      { id: 'planner', label: 'Daily Planner', icon: 'calendar' },
+      { id: 'subjects', label: 'Subjects & Syllabus', icon: 'book' },
+      { id: 'focus', label: 'Focus Center', icon: 'timer' }
+    ]},
+    { group: 'Progress', items: [
+      { id: 'tests', label: 'Tests & Mistakes', icon: 'fileCheck' },
+      { id: 'analytics', label: 'Analytics & Report', icon: 'chart' },
+      { id: 'habits', label: 'Habits & Streaks', icon: 'target' },
+      { id: 'history', label: 'History', icon: 'history' }
+    ]},
+    { group: 'Workspace', items: [
+      { id: 'circle', label: 'Study Circle', icon: 'users' },
+      { id: 'settings', label: 'Settings & Data', icon: 'settings' }
+    ]}
+  ];
+
+  const state = {
+    index: S.loadIndex(),
+    data: null,
+    view: 'overview',
+    theme: S.loadTheme(),
+    selectedDate: S.todayYMD(),
+    subjectFilter: 'all',
+    testTab: 'tests',
+    mistakeFilter: 'open',
+    range: 14,
+    historyQuery: '',
+    modal: null,
+    timer: {
+      mode: 'pomodoro',
+      phase: 'focus', // 'focus' | 'break'
+      round: 1,
+      targetSec: 50 * 60,
+      elapsedSec: 0,
+      running: false,
+      subjectId: null,
+      goalNote: '',
+      intervalId: null
+    }
+  };
+
+  function getFocusCfg() {
+    const raw = (state.data && state.data.focusConfig) || {};
+    return {
+      focusMin: Math.max(1, Number(raw.focusMin) || 50),
+      breakMin: Math.max(0, Number(raw.breakMin) || 10),
+      rounds: Math.max(1, Math.min(12, Number(raw.rounds) || 3)),
+      autoStart: raw.autoStart !== false,
+      sound: raw.sound !== false
+    };
+  }
+
+  function activeStudent() {
+    return state.index.students.find(s => s.id === state.index.activeId) || state.index.students[0];
+  }
+
+  function loadCurrent() {
+    const stu = activeStudent();
+    state.data = S.loadStudentData(stu.id);
+    const activeSubs = state.data.subjects.filter(s => !s.archived);
+    if (!state.timer.subjectId || !activeSubs.some(s => s.id === state.timer.subjectId)) {
+      state.timer.subjectId = activeSubs[0] ? activeSubs[0].id : null;
+    }
+    const cfg = getFocusCfg();
+    state.timer.phase = 'focus';
+    state.timer.round = 1;
+    state.timer.elapsedSec = 0;
+    state.timer.targetSec = cfg.focusMin * 60;
+  }
+
+  function persist() {
+    S.saveStudentData(activeStudent().id, state.data);
+  }
+
+  function applyTheme() {
+    document.documentElement.setAttribute('data-theme', state.theme);
+    S.saveTheme(state.theme);
+  }
+
+  function toast(message) {
+    const stack = document.getElementById('toast-stack');
+    if (!stack) return;
+    const el = document.createElement('div');
+    el.className = 'toast';
+    el.innerHTML = `${I('check')}<span>${V.esc(message)}</span>`;
+    stack.appendChild(el);
+    setTimeout(() => { el.remove(); }, 2800);
+  }
+
+  function renderNav() {
+    const stu = activeStudent();
+    const openMistakes = state.data.mistakes.filter(m => !m.reviewed).length;
+    const navEl = document.getElementById('sidebar-nav');
+    navEl.innerHTML = NAV.map(g => `
+      <div class="nav-section-label">${g.group}</div>
+      <div class="nav-list">
+        ${g.items.map(item => `
+          <button class="nav-btn ${state.view === item.id ? 'active' : ''}" data-action="go" data-view="${item.id}">
+            ${I(item.icon)}
+            <span>${item.label}</span>
+            ${item.id === 'tests' && openMistakes > 0 ? `<span class="nav-badge">${openMistakes}</span>` : ''}
+            ${item.id === 'circle' ? `<span class="nav-badge">${state.index.students.length}</span>` : ''}
+          </button>`).join('')}
+      </div>`).join('');
+
+    const foot = document.getElementById('sidebar-profile');
+    foot.innerHTML = `
+      <button class="profile-chip" data-action="go" data-view="circle" title="Switch or manage students">
+        <span class="avatar">${V.esc(S.initials(stu.name))}</span>
+        <span class="profile-meta">
+          <strong>${V.esc(stu.name)}</strong>
+          <span>${V.esc(state.data.trackName)}</span>
+        </span>
+        ${I('swap')}
+      </button>`;
+  }
+
+  function renderTopbar() {
+    const stu = activeStudent();
+    const allItems = NAV.flatMap(g => g.items);
+    const cur = allItems.find(i => i.id === state.view) || allItems[0];
+    document.getElementById('topbar-title').textContent = cur.label;
+    document.getElementById('topbar-sub').textContent = `${stu.name} · ${state.data.trackName}`;
+    document.getElementById('theme-toggle-btn').innerHTML = I(state.theme === 'dark' ? 'sun' : 'moon');
+  }
+
+  function renderMain() {
+    const main = document.getElementById('main-content');
+    const ctx = {
+      index: state.index,
+      student: activeStudent(),
+      data: state.data,
+      theme: state.theme,
+      selectedDate: state.selectedDate,
+      subjectFilter: state.subjectFilter,
+      testTab: state.testTab,
+      mistakeFilter: state.mistakeFilter,
+      range: state.range,
+      historyQuery: state.historyQuery,
+      timer: state.timer
+    };
+    const fn = V[state.view] || V.overview;
+    main.innerHTML = fn(ctx);
+  }
+
+  function render() {
+    applyTheme();
+    renderNav();
+    renderTopbar();
+    renderMain();
+  }
+
+  // Modal system
+  function openModal(title, bodyHtml, footHtml, opts = {}) {
+    const root = document.getElementById('modal-root');
+    root.innerHTML = `
+      <div class="modal-backdrop" data-action="modal-backdrop">
+        <div class="modal-dialog ${opts.wide ? 'wide' : ''}" role="dialog" aria-modal="true" aria-label="${V.esc(title)}">
+          <div class="modal-head">
+            <h2>${V.esc(title)}</h2>
+            <button class="btn btn-ghost btn-icon btn-sm" data-action="close-modal" aria-label="Close modal">${I('x')}</button>
+          </div>
+          <div class="modal-body">${bodyHtml}</div>
+          ${footHtml ? `<div class="modal-foot">${footHtml}</div>` : ''}
+        </div>
+      </div>`;
+  }
+
+  function closeModal() {
+    document.getElementById('modal-root').innerHTML = '';
+  }
+
+  function openLogSessionModal(presetDate, presetSub) {
+    const d = presetDate || state.selectedDate || S.todayYMD();
+    const activeSubs = state.data.subjects.filter(s => !s.archived);
+    const subId = presetSub || (activeSubs[0] && activeSubs[0].id) || '';
+    openModal(
+      'Log Study Session',
+      `<form id="log-session-form" class="form-grid">
+        <div class="field">
+          <label for="ls-date">Date</label>
+          <input id="ls-date" name="date" type="date" class="input" value="${V.esc(d)}" required>
+        </div>
+        <div class="field">
+          <label for="ls-sub">Subject</label>
+          <select id="ls-sub" name="subjectId" class="select" required>
+            ${activeSubs.map(s => `<option value="${V.esc(s.id)}" ${s.id === subId ? 'selected' : ''}>${V.esc(s.name)}</option>`).join('')}
+          </select>
+        </div>
+        <div class="field">
+          <label for="ls-act">Activity</label>
+          <select id="ls-act" name="activity" class="select">
+            ${['Lecture', 'Practice', 'Revision', 'Mock Review', 'Reading', 'Drawing'].map(a => `<option>${a}</option>`).join('')}
+          </select>
+        </div>
+        <div class="field">
+          <label for="ls-min">Duration (minutes)</label>
+          <input id="ls-min" name="minutes" type="number" min="1" max="720" class="input mono" value="45" required>
+        </div>
+        <div class="field full">
+          <label for="ls-ch">Chapter / Topic (optional)</label>
+          <input id="ls-ch" name="chapter" class="input" placeholder="e.g. Definite Integration, Electrostatics">
+        </div>
+        <div class="field">
+          <label for="ls-q">Questions attempted</label>
+          <input id="ls-q" name="questions" type="number" min="0" class="input mono" value="0">
+        </div>
+        <div class="field">
+          <label for="ls-c">Correct answers</label>
+          <input id="ls-c" name="correct" type="number" min="0" class="input mono" value="0">
+        </div>
+        <div class="field full">
+          <label for="ls-notes">Notes (optional)</label>
+          <textarea id="ls-notes" name="notes" class="textarea" placeholder="Key takeaways or weak areas"></textarea>
+        </div>
+      </form>`,
+      `<button class="btn" data-action="close-modal">Cancel</button>
+       <button class="btn btn-primary" type="submit" form="log-session-form">Save Session</button>`
+    );
+    document.getElementById('log-session-form').addEventListener('submit', e => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const min = Math.max(1, Number(fd.get('minutes')) || 0);
+      const q = Math.max(0, Number(fd.get('questions')) || 0);
+      const c = Math.max(0, Math.min(q, Number(fd.get('correct')) || 0));
+      const date = fd.get('date') || S.todayYMD();
+      const subjectId = fd.get('subjectId');
+      state.data.sessions.push({
+        id: S.uid(),
+        date,
+        subjectId,
+        chapter: String(fd.get('chapter') || '').trim(),
+        activity: String(fd.get('activity') || 'Study'),
+        minutes: min,
+        questions: q,
+        correct: c,
+        notes: String(fd.get('notes') || '').trim(),
+        createdAt: Date.now()
+      });
+      const xpGain = Math.round(min * 0.45 + q * 2);
+      state.data.xpLedger.push({ id: S.uid(), date, xp: xpGain, reason: `Session: ${min}m`, type: 'earn' });
+      persist();
+      closeModal();
+      render();
+      toast(`Saved ${S.hm(min)} session (+${xpGain} XP)`);
+    });
+  }
+
+  function openAddSubjectModal() {
+    openModal(
+      'Add Subject',
+      `<form id="add-sub-form" class="form-grid">
+        <div class="field full">
+          <label for="as-name">Subject name</label>
+          <input id="as-name" name="name" class="input" placeholder="e.g. Organic Chemistry, Polity, Economics" required>
+        </div>
+        <div class="field">
+          <label for="as-min">Daily target (min)</label>
+          <input id="as-min" name="dailyMinutes" type="number" min="10" class="input mono" value="60">
+        </div>
+        <div class="field">
+          <label for="as-q">Daily questions</label>
+          <input id="as-q" name="dailyQuestions" type="number" min="0" class="input mono" value="15">
+        </div>
+        <div class="field full">
+          <label for="as-color">Indicator color</label>
+          <select id="as-color" name="color" class="select">
+            ${T.SUBJECT_COLORS.map((hex, i) => `<option value="${hex}">Color ${i + 1} (${hex})</option>`).join('')}
+          </select>
+        </div>
+      </form>`,
+      `<button class="btn" data-action="close-modal">Cancel</button>
+       <button class="btn btn-primary" type="submit" form="add-sub-form">Add Subject</button>`
+    );
+    document.getElementById('add-sub-form').addEventListener('submit', e => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      state.data.subjects.push({
+        id: 'sub_' + S.uid(),
+        name: String(fd.get('name')).trim(),
+        color: fd.get('color') || '#1f4db8',
+        dailyMinutes: Math.max(10, Number(fd.get('dailyMinutes')) || 60),
+        dailyQuestions: Math.max(0, Number(fd.get('dailyQuestions')) || 0),
+        archived: false
+      });
+      persist();
+      closeModal();
+      render();
+      toast('Subject added');
+    });
+  }
+
+  function openAddChapterModal() {
+    const activeSubs = state.data.subjects.filter(s => !s.archived);
+    openModal(
+      'Add Syllabus Chapter',
+      `<form id="add-ch-form" class="form-grid">
+        <div class="field full">
+          <label for="ac-name">Chapter name</label>
+          <input id="ac-name" name="name" class="input" placeholder="e.g. Rotational Motion" required>
+        </div>
+        <div class="field">
+          <label for="ac-sub">Subject</label>
+          <select id="ac-sub" name="subjectId" class="select">
+            ${activeSubs.map(s => `<option value="${V.esc(s.id)}">${V.esc(s.name)}</option>`).join('')}
+          </select>
+        </div>
+        <div class="field">
+          <label for="ac-status">Status</label>
+          <select id="ac-status" name="status" class="select">
+            <option>Not Started</option>
+            <option selected>In Progress</option>
+            <option>Revised</option>
+            <option>Mastered</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="ac-conf">Confidence (1–5)</label>
+          <input id="ac-conf" name="confidence" type="number" min="1" max="5" class="input mono" value="3">
+        </div>
+        <div class="field">
+          <label for="ac-url">Resource link (optional)</label>
+          <input id="ac-url" name="url" type="url" class="input" placeholder="https://…">
+        </div>
+        <div class="field full">
+          <label for="ac-notes">Notes</label>
+          <textarea id="ac-notes" name="notes" class="textarea" placeholder="Key formulas, PYQ observations, weak concepts"></textarea>
+        </div>
+      </form>`,
+      `<button class="btn" data-action="close-modal">Cancel</button>
+       <button class="btn btn-primary" type="submit" form="add-ch-form">Add Chapter</button>`
+    );
+    document.getElementById('add-ch-form').addEventListener('submit', e => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      state.data.chapters.push({
+        id: S.uid(),
+        subjectId: fd.get('subjectId'),
+        name: String(fd.get('name')).trim(),
+        status: fd.get('status') || 'In Progress',
+        confidence: Math.min(5, Math.max(1, Number(fd.get('confidence')) || 3)),
+        url: String(fd.get('url') || '').trim(),
+        notes: String(fd.get('notes') || '').trim()
+      });
+      persist();
+      closeModal();
+      render();
+      toast('Chapter added');
+    });
+  }
+
+  function openAddTestModal() {
+    const activeSubs = state.data.subjects.filter(s => !s.archived);
+    openModal(
+      'Add Test Report',
+      `<form id="add-test-form" class="form-grid">
+        <div class="field full">
+          <label for="at-name">Test name</label>
+          <input id="at-name" name="name" class="input" placeholder="e.g. Full Syllabus Mock 05" required>
+        </div>
+        <div class="field">
+          <label for="at-date">Date</label>
+          <input id="at-date" name="date" type="date" class="input" value="${S.todayYMD()}" required>
+        </div>
+        <div class="field">
+          <label for="at-sub">Scope</label>
+          <select id="at-sub" name="subjectId" class="select">
+            <option value="all">Full Syllabus</option>
+            ${activeSubs.map(s => `<option value="${V.esc(s.id)}">${V.esc(s.name)}</option>`).join('')}
+          </select>
+        </div>
+        <div class="field">
+          <label for="at-total">Total questions</label>
+          <input id="at-total" name="totalQ" type="number" min="1" class="input mono" value="75" required>
+        </div>
+        <div class="field">
+          <label for="at-min">Time taken (min)</label>
+          <input id="at-min" name="minutes" type="number" min="1" class="input mono" value="150">
+        </div>
+        <div class="field">
+          <label for="at-cor">Correct</label>
+          <input id="at-cor" name="correct" type="number" min="0" class="input mono" value="0" required>
+        </div>
+        <div class="field">
+          <label for="at-inc">Incorrect</label>
+          <input id="at-inc" name="incorrect" type="number" min="0" class="input mono" value="0" required>
+        </div>
+        <div class="field full">
+          <label for="at-notes">Takeaways / weak areas</label>
+          <textarea id="at-notes" name="notes" class="textarea" placeholder="What cost marks in this test?"></textarea>
+        </div>
+      </form>
+      <p style="font-size:12px;color:var(--text-muted);margin:10px 0 0">Score is auto-computed using your marking scheme (<span class="mono">+${state.data.marking.correct} / ${state.data.marking.incorrect}</span>).</p>`,
+      `<button class="btn" data-action="close-modal">Cancel</button>
+       <button class="btn btn-primary" type="submit" form="add-test-form">Save Report</button>`
+    );
+    document.getElementById('add-test-form').addEventListener('submit', e => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const totalQ = Math.max(1, Number(fd.get('totalQ')) || 1);
+      const cor = Math.max(0, Number(fd.get('correct')) || 0);
+      const inc = Math.max(0, Number(fd.get('incorrect')) || 0);
+      const score = Number((cor * state.data.marking.correct + inc * state.data.marking.incorrect).toFixed(2));
+      const maxScore = Number((totalQ * state.data.marking.correct).toFixed(2));
+      state.data.tests.push({
+        id: S.uid(),
+        date: fd.get('date') || S.todayYMD(),
+        name: String(fd.get('name')).trim(),
+        subjectId: fd.get('subjectId') || 'all',
+        totalQ,
+        attempted: Math.min(totalQ, cor + inc),
+        correct: cor,
+        incorrect: inc,
+        minutes: Number(fd.get('minutes')) || 0,
+        score,
+        maxScore,
+        notes: String(fd.get('notes') || '').trim()
+      });
+      state.testTab = 'tests';
+      persist();
+      closeModal();
+      render();
+      toast(`Saved test (${score}/${maxScore})`);
+    });
+  }
+
+  function openAddMistakeModal() {
+    const activeSubs = state.data.subjects.filter(s => !s.archived);
+    openModal(
+      'Log Mistake',
+      `<form id="add-mistake-form" class="form-grid">
+        <div class="field">
+          <label for="am-sub">Subject</label>
+          <select id="am-sub" name="subjectId" class="select">
+            ${activeSubs.map(s => `<option value="${V.esc(s.id)}">${V.esc(s.name)}</option>`).join('')}
+          </select>
+        </div>
+        <div class="field">
+          <label for="am-tag">Error type</label>
+          <select id="am-tag" name="tag" class="select">
+            <option>Conceptual</option>
+            <option>Silly Mistake</option>
+            <option>Time Pressure</option>
+            <option>Unattempted</option>
+          </select>
+        </div>
+        <div class="field full">
+          <label for="am-prompt">What went wrong & what to remember</label>
+          <textarea id="am-prompt" name="prompt" class="textarea" placeholder="Summarize the exact trap or missed concept so you never repeat it." required></textarea>
+        </div>
+      </form>`,
+      `<button class="btn" data-action="close-modal">Cancel</button>
+       <button class="btn btn-primary" type="submit" form="add-mistake-form">Save to Notebook</button>`
+    );
+    document.getElementById('add-mistake-form').addEventListener('submit', e => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      state.data.mistakes.unshift({
+        id: S.uid(),
+        date: S.todayYMD(),
+        subjectId: fd.get('subjectId'),
+        tag: fd.get('tag') || 'Conceptual',
+        prompt: String(fd.get('prompt')).trim(),
+        reviewed: false
+      });
+      state.testTab = 'mistakes';
+      persist();
+      closeModal();
+      render();
+      toast('Added to Mistake Notebook');
+    });
+  }
+
+  function openAddHabitModal() {
+    openModal(
+      'Add Daily Habit',
+      `<form id="add-habit-form" class="form-grid">
+        <div class="field full">
+          <label for="ah-name">Habit name</label>
+          <input id="ah-name" name="name" class="input" placeholder="e.g. Editorial Reading, Anki Cards, French, Exercise" required>
+        </div>
+        <div class="field">
+          <label for="ah-target">Daily target</label>
+          <input id="ah-target" name="target" type="number" min="1" class="input mono" value="1" required>
+        </div>
+        <div class="field">
+          <label for="ah-unit">Unit</label>
+          <input id="ah-unit" name="unit" class="input" value="session" required>
+        </div>
+      </form>`,
+      `<button class="btn" data-action="close-modal">Cancel</button>
+       <button class="btn btn-primary" type="submit" form="add-habit-form">Add Habit</button>`
+    );
+    document.getElementById('add-habit-form').addEventListener('submit', e => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      state.data.habits.push({
+        id: 'hab_' + S.uid(),
+        name: String(fd.get('name')).trim(),
+        target: Math.max(1, Number(fd.get('target')) || 1),
+        unit: String(fd.get('unit')).trim() || 'session',
+        logs: {}
+      });
+      persist();
+      closeModal();
+      render();
+      toast('Habit added');
+    });
+  }
+
+  function openAddMilestoneModal() {
+    openModal(
+      'Add Exam Milestone',
+      `<form id="add-ms-form" class="form-grid">
+        <div class="field full">
+          <label for="ams-name">Milestone / Exam name</label>
+          <input id="ams-name" name="name" class="input" placeholder="e.g. JEE Main Session 2, Prelims, Mock Series" required>
+        </div>
+        <div class="field full">
+          <label for="ams-date">Exam date</label>
+          <input id="ams-date" name="date" type="date" class="input" value="${S.addDays(S.todayYMD(), 30)}" required>
+        </div>
+      </form>`,
+      `<button class="btn" data-action="close-modal">Cancel</button>
+       <button class="btn btn-primary" type="submit" form="add-ms-form">Add Milestone</button>`
+    );
+    document.getElementById('add-ms-form').addEventListener('submit', e => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      state.data.milestones.push({
+        id: S.uid(),
+        name: String(fd.get('name')).trim(),
+        date: fd.get('date'),
+        completed: false
+      });
+      persist();
+      closeModal();
+      render();
+      toast('Milestone added');
+    });
+  }
+
+  function openAddStudentModal() {
+    let selectedTrack = 'jee_main_adv';
+    const tracks = T.list();
+    openModal(
+      'Add New Student',
+      `<form id="add-student-form" class="stack" style="gap:14px">
+        <div class="form-grid">
+          <div class="field">
+            <label for="ns-name">Student name</label>
+            <input id="ns-name" name="name" class="input" placeholder="e.g. Rohan Verma" required>
+          </div>
+          <div class="field">
+            <label for="ns-year">Target year</label>
+            <input id="ns-year" name="targetYear" class="input mono" value="2027">
+          </div>
+        </div>
+        <div class="field">
+          <label>Select exam track</label>
+          <div class="track-grid" id="track-picker">
+            ${tracks.map(tr => `
+              <button type="button" class="track-option ${tr.id === selectedTrack ? 'selected' : ''}" data-track="${tr.id}">
+                <strong>${V.esc(tr.name)}</strong>
+                <span>${V.esc(tr.description)}</span>
+              </button>`).join('')}
+          </div>
+        </div>
+      </form>`,
+      `<button class="btn" data-action="close-modal">Cancel</button>
+       <button class="btn btn-primary" type="submit" form="add-student-form">Create Workspace</button>`,
+      { wide: true }
+    );
+    document.querySelectorAll('#track-picker .track-option').forEach(btn => {
+      btn.addEventListener('click', () => {
+        selectedTrack = btn.dataset.track;
+        document.querySelectorAll('#track-picker .track-option').forEach(b => b.classList.toggle('selected', b === btn));
+      });
+    });
+    document.getElementById('add-student-form').addEventListener('submit', e => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const res = S.addStudent({
+        name: fd.get('name'),
+        trackId: selectedTrack,
+        targetYear: fd.get('targetYear') || '2027'
+      });
+      state.index = res.idx;
+      state.data = res.data;
+      state.view = 'overview';
+      closeModal();
+      render();
+      toast(`Created workspace for ${res.stu.name}`);
+    });
+  }
+
+  // Timer helpers
+  function formatClock(sec) {
+    const s = Math.max(0, Math.floor(sec));
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const r = s % 60;
+    if (h > 0) {
+      return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+    }
+    return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+  }
+
+  function playChime() {
+    if (!getFocusCfg().sound) return;
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      const ctx = new AC();
+      [523.25, 659.25].forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = freq;
+        const start = ctx.currentTime + i * 0.18;
+        gain.gain.setValueAtTime(0.0001, start);
+        gain.gain.exponentialRampToValueAtTime(0.12, start + 0.04);
+        gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.65);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(start);
+        osc.stop(start + 0.7);
+      });
+    } catch (_) {}
+  }
+
+  function toggleFocusFullscreen(forceOff = false) {
+    const next = forceOff ? false : !document.body.classList.contains('focus-fullscreen');
+    document.body.classList.toggle('focus-fullscreen', next);
+    if (!next) {
+      try {
+        if (document.fullscreenElement && document.exitFullscreen) {
+          const p = document.exitFullscreen();
+          if (p && p.catch) p.catch(() => {});
+        }
+      } catch (_) {}
+    }
+  }
+
+  function updateClockDOM() {
+    const el = document.getElementById('focus-clock');
+    const arc = document.getElementById('focus-ring-arc');
+    if (!el) return;
+    const isPomo = state.timer.mode === 'pomodoro';
+    const displaySec = isPomo
+      ? Math.max(0, state.timer.targetSec - state.timer.elapsedSec)
+      : state.timer.elapsedSec;
+    el.textContent = formatClock(displaySec);
+    el.classList.toggle('long', displaySec >= 3600);
+    if (arc) {
+      const r = 122, c = 2 * Math.PI * r;
+      const progress = isPomo
+        ? Math.min(1, state.timer.elapsedSec / Math.max(1, state.timer.targetSec))
+        : Math.min(1, (state.timer.elapsedSec % 3600) / 3600);
+      arc.setAttribute('stroke-dashoffset', (c * (1 - progress)).toFixed(2));
+    }
+  }
+
+  function stopTimer() {
+    state.timer.running = false;
+    if (state.timer.intervalId) {
+      clearInterval(state.timer.intervalId);
+      state.timer.intervalId = null;
+    }
+  }
+
+  function startTimerInterval() {
+    if (state.timer.intervalId) clearInterval(state.timer.intervalId);
+    state.timer.running = true;
+    state.timer.intervalId = setInterval(() => {
+      state.timer.elapsedSec += 1;
+      updateClockDOM();
+      if (state.timer.mode === 'pomodoro' && state.timer.elapsedSec >= state.timer.targetSec) {
+        completeCurrentPhase();
+      }
+    }, 1000);
+  }
+
+  function logMinutes(mins, labelNote) {
+    if (mins < 1) return 0;
+    const date = S.todayYMD();
+    state.data.sessions.push({
+      id: S.uid(),
+      date,
+      subjectId: state.timer.subjectId || (state.data.subjects[0] && state.data.subjects[0].id),
+      chapter: (state.timer.goalNote || '').trim(),
+      activity: 'Focus Block',
+      minutes: mins,
+      questions: 0,
+      correct: 0,
+      notes: labelNote || 'Logged from Focus Center',
+      createdAt: Date.now()
+    });
+    const xpGain = Math.round(mins * 0.5);
+    state.data.xpLedger.push({ id: S.uid(), date, xp: xpGain, reason: `Focus block (${S.hm(mins)})`, type: 'earn' });
+    persist();
+    return xpGain;
+  }
+
+  function completeCurrentPhase(skipped = false) {
+    const cfg = getFocusCfg();
+    const wasFocus = state.timer.phase === 'focus';
+    const elapsedMin = Math.round(state.timer.elapsedSec / 60);
+    stopTimer();
+    if (!skipped) playChime();
+
+    if (wasFocus) {
+      if (!skipped && elapsedMin >= 1) {
+        const xpGain = logMinutes(elapsedMin, `Pomodoro Round ${state.timer.round}`);
+        toast(`Round ${state.timer.round} complete · logged ${S.hm(elapsedMin)} (+${xpGain} XP)`);
+      }
+      if (cfg.breakMin > 0) {
+        state.timer.phase = 'break';
+        state.timer.targetSec = cfg.breakMin * 60;
+        state.timer.elapsedSec = 0;
+        if (skipped) toast(`Switched to ${S.hm(cfg.breakMin)} break`);
+      } else {
+        state.timer.round = state.timer.round < cfg.rounds ? state.timer.round + 1 : 1;
+        state.timer.phase = 'focus';
+        state.timer.targetSec = cfg.focusMin * 60;
+        state.timer.elapsedSec = 0;
+      }
+    } else {
+      const doneCycle = state.timer.round >= cfg.rounds;
+      state.timer.round = doneCycle ? 1 : state.timer.round + 1;
+      state.timer.phase = 'focus';
+      state.timer.targetSec = cfg.focusMin * 60;
+      state.timer.elapsedSec = 0;
+      toast(doneCycle ? 'Cycle complete! Ready for a fresh round.' : `Break over · starting Round ${state.timer.round}`);
+    }
+
+    if (!skipped && cfg.autoStart && !(wasFocus && cfg.breakMin === 0 && state.timer.round === 1)) {
+      startTimerInterval();
+    }
+    render();
+  }
+
+  function saveTimerSession() {
+    if (state.timer.phase === 'break' && state.timer.mode === 'pomodoro') return;
+    const mins = Math.max(1, Math.round(state.timer.elapsedSec / 60));
+    stopTimer();
+    const xpGain = logMinutes(mins, 'Saved from Focus Center');
+    state.timer.elapsedSec = 0;
+    toggleFocusFullscreen(true);
+    render();
+    toast(`Logged ${S.hm(mins)} focus block (+${xpGain} XP)`);
+  }
+
+  // Report builder
+  function buildReportText() {
+    const stu = activeStudent();
+    const today = S.todayYMD();
+    const from = state.range === 0 ? null : S.addDays(today, -(state.range - 1));
+    const st = S.computeStats(state.data, from, today);
+    const streak = S.computeStreak(state.data);
+    const lines = [
+      `StudyOS Progress Report — ${stu.name}`,
+      `Track: ${state.data.trackName} | Generated: ${S.formatDateLong(today)}`,
+      `Range: ${state.range === 0 ? 'All time' : `Last ${state.range} days`}`,
+      `Total Study Time: ${S.hm(st.minutes)} (${st.sessions.length} sessions)`,
+      `Questions: ${st.correct}/${st.questions} (${st.accuracy === null ? '—' : st.accuracy + '%'} accuracy)`,
+      `Streak: ${streak.current}d (best ${streak.best}d)`,
+      '',
+      'By Subject:'
+    ];
+    state.data.subjects.forEach(sub => {
+      const r = st.bySub[sub.id];
+      if (!r) return;
+      lines.push(`- ${sub.name}: ${S.hm(r.minutes)}, ${r.correct}/${r.questions} Qs`);
+    });
+    return lines.join('\n');
+  }
+
+  // Global event delegation
+  document.addEventListener('click', e => {
+    const target = e.target.closest('[data-action]');
+    if (!target) return;
+    const act = target.dataset.action;
+
+    if (act === 'modal-backdrop') {
+      if (e.target === target) closeModal();
+      return;
+    }
+    if (act === 'close-modal') return closeModal();
+    if (act === 'toggle-nav') { document.body.classList.toggle('nav-open'); return; }
+    if (act === 'close-nav') { document.body.classList.remove('nav-open'); return; }
+
+    if (act === 'go') {
+      state.view = target.dataset.view;
+      document.body.classList.remove('nav-open');
+      if (state.view !== 'focus') document.body.classList.remove('focus-fullscreen');
+      render();
+      window.scrollTo({ top: 0, behavior: 'instant' });
+      return;
+    }
+    if (act === 'toggle-theme') {
+      state.theme = state.theme === 'dark' ? 'light' : 'dark';
+      render();
+      return;
+    }
+    if (act === 'set-theme') {
+      state.theme = target.dataset.theme;
+      render();
+      return;
+    }
+    if (act === 'open-log-session') return openLogSessionModal(target.dataset.date, target.dataset.subject);
+    if (act === 'open-add-subject') return openAddSubjectModal();
+    if (act === 'open-add-chapter') return openAddChapterModal();
+    if (act === 'open-add-test') return openAddTestModal();
+    if (act === 'open-add-mistake') return openAddMistakeModal();
+    if (act === 'open-add-habit') return openAddHabitModal();
+    if (act === 'open-add-milestone') return openAddMilestoneModal();
+    if (act === 'open-add-student') return openAddStudentModal();
+
+    if (act === 'toggle-complete') {
+      const date = target.dataset.date;
+      const subId = target.dataset.subject;
+      if (!state.data.completions[date]) state.data.completions[date] = {};
+      state.data.completions[date][subId] = !state.data.completions[date][subId];
+      persist();
+      render();
+      return;
+    }
+    if (act === 'shift-date') {
+      state.selectedDate = S.addDays(state.selectedDate, Number(target.dataset.delta) || 0);
+      render();
+      return;
+    }
+    if (act === 'set-date-today') { state.selectedDate = S.todayYMD(); render(); return; }
+    if (act === 'delete-session') {
+      state.data.sessions = state.data.sessions.filter(s => s.id !== target.dataset.id);
+      persist(); render(); toast('Session removed'); return;
+    }
+    if (act === 'filter-subject') { state.subjectFilter = target.dataset.id; render(); return; }
+    if (act === 'toggle-archive-subject') {
+      const sub = state.data.subjects.find(s => s.id === target.dataset.id);
+      if (sub) { sub.archived = !sub.archived; persist(); render(); toast(sub.archived ? 'Subject archived' : 'Subject restored'); }
+      return;
+    }
+    if (act === 'delete-chapter') {
+      state.data.chapters = state.data.chapters.filter(c => c.id !== target.dataset.id);
+      persist(); render(); toast('Chapter removed'); return;
+    }
+    if (act === 'set-test-tab') { state.testTab = target.dataset.tab; render(); return; }
+    if (act === 'filter-mistakes') { state.mistakeFilter = target.dataset.filter; render(); return; }
+    if (act === 'delete-test') {
+      state.data.tests = state.data.tests.filter(t => t.id !== target.dataset.id);
+      persist(); render(); toast('Test report removed'); return;
+    }
+    if (act === 'toggle-mistake') {
+      const m = state.data.mistakes.find(x => x.id === target.dataset.id);
+      if (m) { m.reviewed = !m.reviewed; persist(); render(); }
+      return;
+    }
+    if (act === 'delete-mistake') {
+      state.data.mistakes = state.data.mistakes.filter(x => x.id !== target.dataset.id);
+      persist(); render(); toast('Mistake removed'); return;
+    }
+    if (act === 'set-range') { state.range = Number(target.dataset.range); render(); return; }
+    if (act === 'copy-report') {
+      const txt = buildReportText();
+      if (navigator.clipboard) navigator.clipboard.writeText(txt).then(() => toast('Progress report copied'));
+      return;
+    }
+    if (act === 'print-report') { window.print(); return; }
+    if (act === 'toggle-habit') {
+      const h = state.data.habits.find(x => x.id === target.dataset.id);
+      const t = S.todayYMD();
+      if (h) {
+        h.logs = h.logs || {};
+        h.logs[t] = (h.logs[t] || 0) >= h.target ? 0 : h.target;
+        persist(); render();
+      }
+      return;
+    }
+    if (act === 'delete-habit') {
+      state.data.habits = state.data.habits.filter(x => x.id !== target.dataset.id);
+      persist(); render(); toast('Habit removed'); return;
+    }
+    if (act === 'buy-freeze') {
+      const bal = S.xpBalance(state.data).balance;
+      if (bal < 1000) return toast('Not enough XP');
+      state.data.shop.freezes += 1;
+      state.data.xpLedger.push({ id: S.uid(), date: S.todayYMD(), xp: -1000, reason: 'Purchased Streak Freeze', type: 'spend' });
+      persist(); render(); toast('Streak Freeze added'); return;
+    }
+    if (act === 'buy-holiday') {
+      const bal = S.xpBalance(state.data).balance;
+      if (bal < 600) return toast('Not enough XP');
+      const t = S.todayYMD();
+      if (!state.data.shop.holidays.includes(t)) state.data.shop.holidays.push(t);
+      state.data.xpLedger.push({ id: S.uid(), date: t, xp: -600, reason: 'Holiday Pass (today)', type: 'spend' });
+      persist(); render(); toast('Holiday Pass activated for today'); return;
+    }
+    if (act === 'switch-student') {
+      stopTimer();
+      state.index = S.setActiveStudent(target.dataset.id);
+      loadCurrent();
+      state.view = 'overview';
+      render();
+      toast(`Switched to ${activeStudent().name}`);
+      return;
+    }
+    if (act === 'delete-student') {
+      const res = S.deleteStudent(target.dataset.id);
+      if (!res) return toast('Keep at least one student workspace');
+      state.index = res;
+      loadCurrent();
+      render();
+      toast('Student workspace removed');
+      return;
+    }
+    if (act === 'toggle-milestone') {
+      const ms = state.data.milestones.find(m => m.id === target.dataset.id);
+      if (ms) { ms.completed = !ms.completed; persist(); render(); toast(ms.completed ? 'Milestone marked complete' : 'Milestone reopened'); }
+      return;
+    }
+    if (act === 'delete-milestone') {
+      state.data.milestones = state.data.milestones.filter(m => m.id !== target.dataset.id);
+      persist(); render(); toast('Milestone deleted'); return;
+    }
+    if (act === 'toggle-gamification') {
+      state.data.gamification = !state.data.gamification;
+      persist(); render(); return;
+    }
+    if (act === 'export-data') {
+      const stu = activeStudent();
+      const blob = new Blob([JSON.stringify({ version: 2, student: stu, data: state.data }, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `studyos-${stu.name.toLowerCase().replace(/\s+/g, '-')}-${S.todayYMD()}.json`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+      toast('Exported student JSON');
+      return;
+    }
+    if (act === 'reset-student-data') {
+      if (!confirm('Reset all sessions, tests, and chapters for this student?')) return;
+      state.data = S.createEmptyStudentData(state.data.trackId, { dailyGoalHours: state.data.dailyGoalHours });
+      persist(); render(); toast('Student data reset'); return;
+    }
+    // Timer controls
+    if (act === 'toggle-fullscreen') {
+      toggleFocusFullscreen();
+      return;
+    }
+    if (act === 'timer-toggle-sound') {
+      const cfg = getFocusCfg();
+      state.data.focusConfig = { ...cfg, sound: !cfg.sound };
+      persist();
+      render();
+      toast(state.data.focusConfig.sound ? 'Timer chime enabled' : 'Timer chime muted');
+      return;
+    }
+    if (act === 'timer-mode') {
+      stopTimer();
+      state.timer.mode = target.dataset.mode;
+      state.timer.phase = 'focus';
+      state.timer.round = 1;
+      state.timer.elapsedSec = 0;
+      state.timer.targetSec = getFocusCfg().focusMin * 60;
+      render();
+      return;
+    }
+    if (act === 'timer-preset') {
+      stopTimer();
+      const focusMin = Math.max(1, Number(target.dataset.focus) || 50);
+      const breakMin = Math.max(0, Number(target.dataset.break) || 10);
+      const rounds = Math.max(1, Math.min(12, Number(target.dataset.rounds) || 3));
+      const cfg = getFocusCfg();
+      state.data.focusConfig = { ...cfg, focusMin, breakMin, rounds };
+      state.timer.mode = 'pomodoro';
+      state.timer.phase = 'focus';
+      state.timer.round = 1;
+      state.timer.targetSec = focusMin * 60;
+      state.timer.elapsedSec = 0;
+      persist();
+      render();
+      toast(`Preset applied: ${S.hm(focusMin)} focus / ${S.hm(breakMin)} break`);
+      return;
+    }
+    if (act === 'timer-skip') {
+      completeCurrentPhase(true);
+      return;
+    }
+    if (act === 'timer-toggle') {
+      if (state.timer.running) {
+        stopTimer();
+      } else {
+        startTimerInterval();
+      }
+      render();
+      return;
+    }
+    if (act === 'timer-log') return saveTimerSession();
+    if (act === 'timer-reset') {
+      stopTimer();
+      const cfg = getFocusCfg();
+      state.timer.elapsedSec = 0;
+      if (state.timer.mode === 'pomodoro') {
+        state.timer.targetSec = (state.timer.phase === 'break' ? cfg.breakMin : cfg.focusMin) * 60;
+      }
+      render();
+      return;
+    }
+  });
+
+  document.addEventListener('submit', e => {
+    if (e.target && e.target.id === 'pomo-config-form') {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const fH = Math.max(0, Math.min(12, Number(fd.get('focusH')) || 0));
+      const fM = Math.max(0, Math.min(59, Number(fd.get('focusM')) || 0));
+      const bH = Math.max(0, Math.min(6, Number(fd.get('breakH')) || 0));
+      const bM = Math.max(0, Math.min(59, Number(fd.get('breakM')) || 0));
+      const focusMin = Math.max(1, fH * 60 + fM);
+      const breakMin = Math.max(0, bH * 60 + bM);
+      const rounds = Math.max(1, Math.min(12, Number(fd.get('rounds')) || 1));
+      const autoStart = !!fd.get('autoStart');
+      const sound = !!fd.get('sound');
+
+      stopTimer();
+      state.data.focusConfig = { focusMin, breakMin, rounds, autoStart, sound };
+      state.timer.mode = 'pomodoro';
+      state.timer.phase = 'focus';
+      state.timer.round = 1;
+      state.timer.elapsedSec = 0;
+      state.timer.targetSec = focusMin * 60;
+      persist();
+      render();
+      toast(`Saved custom timer: ${S.hm(focusMin)} focus · ${breakMin ? S.hm(breakMin) + ' break' : 'no break'}`);
+    }
+  });
+
+  document.addEventListener('change', e => {
+    const t = e.target;
+    const act = t.dataset && t.dataset.action;
+    if (!act) return;
+    if (act === 'set-date') { state.selectedDate = t.value || S.todayYMD(); render(); }
+    if (act === 'chapter-status') {
+      const ch = state.data.chapters.find(c => c.id === t.dataset.id);
+      if (ch) { ch.status = t.value; persist(); toast('Status updated'); render(); }
+    }
+    if (act === 'timer-subject') { state.timer.subjectId = t.value; render(); }
+    if (act === 'update-student-name') {
+      state.index = S.renameStudent(activeStudent().id, t.value, null);
+      renderNav(); renderTopbar(); toast('Name updated');
+    }
+    if (act === 'update-student-year') {
+      state.index = S.renameStudent(activeStudent().id, null, t.value);
+      toast('Target year updated');
+    }
+    if (act === 'update-daily-goal') {
+      state.data.dailyGoalHours = Math.max(0.5, Math.min(18, Number(t.value) || 6));
+      persist(); toast('Daily goal updated');
+    }
+    if (act === 'update-mark-correct') { state.data.marking.correct = Number(t.value) || 1; persist(); }
+    if (act === 'update-mark-incorrect') { state.data.marking.incorrect = Number(t.value) || 0; persist(); }
+    if (act === 'import-data') {
+      const file = t.files && t.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(String(reader.result));
+          if (parsed && parsed.version === 2 && parsed.data) {
+            state.data = S.normalizeData(parsed.data);
+            persist(); render(); toast('Imported StudyOS v2 backup');
+          } else {
+            const res = S.importLegacyV1(parsed, state.data);
+            state.data = res.data;
+            persist(); render(); toast(`Imported v1 backup (${res.importedSessions} sessions, ${res.importedTests} tests)`);
+          }
+        } catch (err) {
+          toast('Invalid JSON backup file');
+        }
+      };
+      reader.readAsText(file);
+    }
+  });
+
+  document.addEventListener('input', e => {
+    const t = e.target;
+    if (t.dataset && t.dataset.action === 'history-search') {
+      state.historyQuery = t.value;
+      const pos = t.selectionStart;
+      renderMain();
+      const el = document.querySelector('[data-action="history-search"]');
+      if (el) { el.focus(); el.setSelectionRange(pos, pos); }
+    }
+    if (t.dataset && t.dataset.action === 'timer-goal-note') {
+      state.timer.goalNote = t.value;
+      const lbl = document.getElementById('focus-sub-label');
+      if (lbl) lbl.textContent = t.value.trim() || (state.timer.running ? 'Focusing' : state.timer.elapsedSec > 0 ? 'Paused' : 'Ready to begin');
+    }
+  });
+
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') {
+      closeModal();
+      toggleFocusFullscreen(true);
+      document.body.classList.remove('nav-open');
+      return;
+    }
+    const tag = (e.target && e.target.tagName) || '';
+    const typing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(tag) || (e.target && e.target.isContentEditable);
+    if (state.view === 'focus' && !typing && !document.getElementById('modal-root').innerHTML) {
+      if (e.code === 'Space') {
+        e.preventDefault();
+        if (state.timer.running) stopTimer();
+        else startTimerInterval();
+        render();
+      } else if (e.key === 'f' || e.key === 'F') {
+        e.preventDefault();
+        toggleFocusFullscreen();
+      }
+    }
+  });
+
+  // Boot
+  loadCurrent();
+  render();
+})();
+
+</script>
+</body>
+</html>

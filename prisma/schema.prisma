@@ -1,0 +1,465 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String               @id @default(cuid())
+  email        String               @unique
+  passwordHash String
+  name         String
+  timezone     String               @default("Asia/Kolkata")
+  createdAt    DateTime             @default(now())
+  updatedAt    DateTime             @updatedAt
+
+  sessions      AuthSession[]
+  resetTokens   PasswordResetToken[]
+  workspaces    StudentWorkspace[]
+}
+
+model AuthSession {
+  id        String   @id @default(cuid())
+  tokenHash String   @unique
+  userId    String
+  userAgent String?
+  ip        String?
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  tokenHash String    @unique
+  userId    String
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model ExamTrack {
+  id                String             @id
+  name              String
+  shortName         String
+  description       String
+  markCorrect       Float              @default(4)
+  markIncorrect     Float              @default(-1)
+  defaultDailyHours Float              @default(6)
+  subjectsJson      Json
+  milestonesJson    Json
+  habitsJson        Json
+  isSystem          Boolean            @default(true)
+  createdAt         DateTime           @default(now())
+
+  workspaces StudentWorkspace[]
+}
+
+model StudentWorkspace {
+  id                  String   @id @default(cuid())
+  userId              String
+  name                String
+  trackId             String?
+  trackName           String   @default("Custom Exam / Study Goal")
+  targetYear          String   @default("2027")
+  markCorrect         Float    @default(4)
+  markIncorrect       Float    @default(-1)
+  dailyGoalHours      Float    @default(6)
+  gamificationEnabled Boolean  @default(true)
+  xpPerLevel          Int      @default(1000)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  user             User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  track            ExamTrack?          @relation(fields: [trackId], references: [id], onDelete: SetNull)
+  settings         StudentSettings?
+  focusSettings    FocusTimerSettings?
+  subjects         Subject[]
+  chapters         Chapter[]
+  studySessions    StudySession[]
+  dailyCompletions DailyCompletion[]
+  timerSessions    TimerSession[]
+  timerLaps        TimerLap[]
+  tests            Test[]
+  mistakes         Mistake[]
+  habits           Habit[]
+  habitLogs        HabitLog[]
+  milestones       Milestone[]
+  xpLedger         XpLedger[]
+  storeTx          XpStoreTransaction[]
+  streakFreezes    StreakFreeze[]
+
+  @@index([userId])
+}
+
+model StudentSettings {
+  id                  String   @id @default(cuid())
+  workspaceId         String   @unique
+  weekStartDay        Int      @default(1) // 1 = Monday
+  lectureDailyMin     Int      @default(120)
+  mathsDailyQuestions Int      @default(25)
+  lrDailyChapters     Int      @default(2)
+  weeklyFreezeLimit   Int      @default(2)
+  restDaysJson        Json     @default("{}")
+  scheduleJson        Json     @default("{}")
+  updatedAt           DateTime @updatedAt
+
+  workspace StudentWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+}
+
+model FocusTimerSettings {
+  id          String   @id @default(cuid())
+  workspaceId String   @unique
+  mode        String   @default("pomodoro") // stopwatch | countdown | pomodoro
+  focusMin    Int      @default(50)
+  breakMin    Int      @default(10)
+  rounds      Int      @default(3)
+  autoStart   Boolean  @default(true)
+  sound       Boolean  @default(true)
+  presetsJson Json     @default("[{\"f\":25,\"b\":5,\"r\":4,\"label\":\"25 / 5\"},{\"f\":50,\"b\":10,\"r\":3,\"label\":\"50 / 10\"},{\"f\":90,\"b\":20,\"r\":2,\"label\":\"90 / 20\"},{\"f\":180,\"b\":60,\"r\":2,\"label\":\"3h / 1h\"}]")
+  updatedAt   DateTime @updatedAt
+
+  workspace StudentWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+}
+
+model Subject {
+  id             String   @id @default(cuid())
+  workspaceId    String
+  slug           String
+  name           String
+  color          String   @default("#1f4db8")
+  dailyMinutes   Int      @default(60)
+  dailyQuestions Int      @default(15)
+  archived       Boolean  @default(false)
+  sortOrder      Int      @default(0)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  workspace        StudentWorkspace  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  chapters         Chapter[]
+  studySessions    StudySession[]
+  dailyCompletions DailyCompletion[]
+  timerSessions    TimerSession[]
+  timerLaps        TimerLap[]
+  tests            Test[]
+  testResults      TestResult[]
+  mistakes         Mistake[]
+
+  @@unique([workspaceId, slug])
+  @@index([workspaceId, archived])
+}
+
+model Chapter {
+  id                    String   @id @default(cuid())
+  workspaceId           String
+  subjectId             String
+  name                  String
+  status                String   @default("In Progress") // Not Started | In Progress | Revised | Mastered
+  confidence            Int      @default(3)
+  lectureTotalMin       Int      @default(0)
+  lastVideoTimestampSec Int      @default(0)
+  practiceTarget        Int      @default(0)
+  notes                 String   @default("")
+  resourceUrl           String   @default("")
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  workspace     StudentWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  subject       Subject          @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  studySessions StudySession[]
+  timerLaps     TimerLap[]
+  mistakes      Mistake[]
+
+  @@index([workspaceId, subjectId])
+}
+
+model StudySession {
+  id              String   @id @default(cuid())
+  workspaceId     String
+  subjectId       String?
+  chapterId       String?
+  clientId        String?
+  timerLapId      String?  @unique
+  chapterName     String   @default("")
+  localDate       String   // YYYY-MM-DD in user's timezone
+  activity        String   @default("Study")
+  minutes         Int
+  durationSec     Int      @default(0)
+  questions       Int      @default(0)
+  correct         Int      @default(0)
+  incorrect       Int      @default(0)
+  unanswered      Int      @default(0)
+  lectureStartSec Int?
+  lectureEndSec   Int?
+  notes           String   @default("")
+  source          String   @default("manual") // manual | timer | migration
+  xpAwarded       Int      @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  workspace StudentWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  subject   Subject?         @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+  chapter   Chapter?         @relation(fields: [chapterId], references: [id], onDelete: SetNull)
+  timerLap  TimerLap?        @relation(fields: [timerLapId], references: [id], onDelete: SetNull)
+
+  @@unique([workspaceId, clientId])
+  @@index([workspaceId, localDate])
+  @@index([workspaceId, subjectId])
+  @@index([workspaceId, chapterId])
+}
+
+model DailyCompletion {
+  id          String   @id @default(cuid())
+  workspaceId String
+  subjectId   String
+  localDate   String
+  completed   Boolean  @default(false)
+  updatedAt   DateTime @updatedAt
+
+  workspace StudentWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  subject   Subject          @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, subjectId, localDate])
+  @@index([workspaceId, localDate])
+}
+
+model TimerSession {
+  id              String    @id @default(cuid())
+  workspaceId     String
+  subjectId       String?
+  clientId        String
+  tabId           String?
+  mode            String    @default("pomodoro") // stopwatch | countdown | pomodoro
+  phase           String    @default("focus")    // focus | break
+  round           Int       @default(1)
+  totalRounds     Int       @default(3)
+  status          String    @default("active")   // active | paused | finished | discarded
+  targetSec       Int       @default(3000)
+  accumulatedSec  Int       @default(0)          // accumulated seconds before current running segment
+  loggedOffsetSec Int       @default(0)          // total elapsed seconds already accounted for by laps
+  startedAt       DateTime  @default(now())
+  lastResumedAt   DateTime?
+  lastHeartbeatAt DateTime  @default(now())
+  finishedAt      DateTime?
+  goalNote        String    @default("")
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  workspace StudentWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  subject   Subject?         @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+  laps      TimerLap[]
+
+  @@unique([workspaceId, clientId])
+  @@index([workspaceId, status])
+}
+
+model TimerLap {
+  id              String   @id @default(cuid())
+  idempotencyKey  String   @unique
+  timerSessionId  String
+  workspaceId     String
+  lapNumber       Int
+  phase           String   @default("focus") // focus | break
+  durationSec     Int
+  durationMin     Int
+  startedAt       DateTime
+  endedAt         DateTime
+  localDate       String
+  status          String   @default("pending") // pending | saved | discarded
+  subjectId       String?
+  chapterId       String?
+  activity        String   @default("Focus Block")
+  questions       Int      @default(0)
+  correct         Int      @default(0)
+  lectureStartSec Int?
+  lectureEndSec   Int?
+  notes           String   @default("")
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  timerSession TimerSession     @relation(fields: [timerSessionId], references: [id], onDelete: Cascade)
+  workspace    StudentWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  subject      Subject?         @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+  chapter      Chapter?         @relation(fields: [chapterId], references: [id], onDelete: SetNull)
+  studySession StudySession?
+
+  @@index([workspaceId, status])
+  @@index([timerSessionId, lapNumber])
+}
+
+model Test {
+  id          String   @id @default(cuid())
+  workspaceId String
+  subjectId   String?
+  clientId    String?
+  name        String
+  localDate   String
+  totalQ      Int
+  attempted   Int
+  correct     Int
+  incorrect   Int
+  minutes     Int      @default(0)
+  score       Float
+  maxScore    Float
+  notes       String   @default("")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  workspace StudentWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  subject   Subject?         @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+  results   TestResult[]
+  mistakes  Mistake[]
+
+  @@unique([workspaceId, clientId])
+  @@index([workspaceId, localDate])
+}
+
+model TestResult {
+  id        String  @id @default(cuid())
+  testId    String
+  subjectId String
+  totalQ    Int     @default(0)
+  attempted Int     @default(0)
+  correct   Int     @default(0)
+  incorrect Int     @default(0)
+  score     Float   @default(0)
+  maxScore  Float   @default(0)
+
+  test    Test    @relation(fields: [testId], references: [id], onDelete: Cascade)
+  subject Subject @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+
+  @@unique([testId, subjectId])
+}
+
+model Mistake {
+  id          String    @id @default(cuid())
+  workspaceId String
+  testId      String?
+  subjectId   String?
+  chapterId   String?
+  clientId    String?
+  localDate   String
+  tag         String    @default("Conceptual") // Conceptual | Silly Mistake | Time Pressure | Unattempted
+  prompt      String
+  resolution  String    @default("")
+  reviewed    Boolean   @default(false)
+  reviewedAt  DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  workspace StudentWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  test      Test?            @relation(fields: [testId], references: [id], onDelete: SetNull)
+  subject   Subject?         @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+  chapter   Chapter?         @relation(fields: [chapterId], references: [id], onDelete: SetNull)
+
+  @@unique([workspaceId, clientId])
+  @@index([workspaceId, reviewed])
+}
+
+model Habit {
+  id          String   @id @default(cuid())
+  workspaceId String
+  name        String
+  target      Int      @default(1)
+  unit        String   @default("session")
+  archived    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  workspace StudentWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  logs      HabitLog[]
+
+  @@index([workspaceId])
+}
+
+model HabitLog {
+  id          String   @id @default(cuid())
+  habitId     String
+  workspaceId String
+  localDate   String
+  value       Int      @default(0)
+  notes       String   @default("")
+  updatedAt   DateTime @updatedAt
+
+  habit     Habit            @relation(fields: [habitId], references: [id], onDelete: Cascade)
+  workspace StudentWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([habitId, localDate])
+  @@index([workspaceId, localDate])
+}
+
+model Milestone {
+  id          String    @id @default(cuid())
+  workspaceId String
+  name        String
+  targetDate  String    // YYYY-MM-DD
+  phaseOrder  Int       @default(0)
+  completed   Boolean   @default(false)
+  completedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  workspace StudentWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, targetDate])
+}
+
+model XpLedger {
+  id             String   @id @default(cuid())
+  workspaceId    String
+  idempotencyKey String?  @unique
+  localDate      String
+  xp             Int
+  type           String   // earn | spend | adjust
+  reason         String
+  refType        String?
+  refId          String?
+  createdAt      DateTime @default(now())
+
+  workspace StudentWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, localDate])
+  @@index([workspaceId, createdAt])
+}
+
+model XpStoreTransaction {
+  id             String   @id @default(cuid())
+  workspaceId    String
+  idempotencyKey String   @unique
+  itemType       String   // freeze | holiday
+  costXp         Int
+  quantity       Int      @default(1)
+  targetDate     String?
+  createdAt      DateTime @default(now())
+
+  workspace StudentWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, createdAt])
+}
+
+model StreakFreeze {
+  id          String    @id @default(cuid())
+  workspaceId String
+  kind        String    // freeze | holiday
+  status      String    @default("available") // available | used
+  targetDate  String?
+  weekKey     String?   // ISO week e.g. 2026-W52
+  usedAt      DateTime?
+  createdAt   DateTime  @default(now())
+
+  workspace StudentWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, kind, status])
+  @@index([workspaceId, weekKey])
+}

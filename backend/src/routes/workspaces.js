@@ -1,0 +1,103 @@
+const express = require('express');
+const { z } = require('zod');
+const { getPrisma } = require('../db/prisma');
+const { EXAM_TRACKS } = require('../utils/tracks');
+const { requireAuth, requireWorkspace } = require('../middleware/auth');
+const { validateBody, asyncHandler } = require('../middleware/validate');
+const { createWorkspaceFromTrack } = require('../services/workspaceService');
+const { badRequest } = require('../utils/errors');
+
+const router = express.Router();
+
+router.get('/tracks', (_req, res) => {
+  res.json({ tracks: EXAM_TRACKS });
+});
+
+router.use('/workspaces', requireAuth);
+
+const createSchema = z.object({
+  name: z.string().min(1).max(80),
+  trackId: z.string().max(40).default('jee_main_adv'),
+  targetYear: z.string().max(10).optional(),
+  dailyGoalHours: z.number().min(0.5).max(18).optional()
+});
+
+const patchSchema = z.object({
+  name: z.string().min(1).max(80).optional(),
+  targetYear: z.string().max(10).optional(),
+  dailyGoalHours: z.number().min(0.5).max(18).optional(),
+  markCorrect: z.number().min(0).max(100).optional(),
+  markIncorrect: z.number().min(-100).max(100).optional(),
+  gamificationEnabled: z.boolean().optional(),
+  xpPerLevel: z.number().int().min(100).max(50000).optional()
+});
+
+const focusSettingsSchema = z.object({
+  mode: z.enum(['stopwatch', 'countdown', 'pomodoro']).optional(),
+  focusMin: z.number().int().min(1).max(720).optional(),
+  breakMin: z.number().int().min(0).max(360).optional(),
+  rounds: z.number().int().min(1).max(12).optional(),
+  autoStart: z.boolean().optional(),
+  sound: z.boolean().optional()
+});
+
+router.get('/workspaces', asyncHandler(async (req, res) => {
+  const prisma = getPrisma();
+  const workspaces = await prisma.studentWorkspace.findMany({
+    where: { userId: req.user.id },
+    orderBy: { createdAt: 'asc' },
+    include: { settings: true, focusSettings: true }
+  });
+  res.json({ workspaces });
+}));
+
+router.post('/workspaces', validateBody(createSchema), asyncHandler(async (req, res) => {
+  const prisma = getPrisma();
+  const workspace = await createWorkspaceFromTrack(prisma, {
+    userId: req.user.id,
+    name: req.body.name,
+    trackId: req.body.trackId,
+    targetYear: req.body.targetYear,
+    dailyGoalHours: req.body.dailyGoalHours,
+    timezone: req.user.timezone
+  });
+  res.status(201).json({ workspace });
+}));
+
+router.get('/workspaces/:workspaceId', requireWorkspace, asyncHandler(async (req, res) => {
+  const prisma = getPrisma();
+  const workspace = await prisma.studentWorkspace.findUnique({
+    where: { id: req.workspace.id },
+    include: { settings: true, focusSettings: true }
+  });
+  res.json({ workspace });
+}));
+
+router.patch('/workspaces/:workspaceId', requireWorkspace, validateBody(patchSchema), asyncHandler(async (req, res) => {
+  const prisma = getPrisma();
+  const workspace = await prisma.studentWorkspace.update({
+    where: { id: req.workspace.id },
+    data: req.body
+  });
+  res.json({ workspace });
+}));
+
+router.delete('/workspaces/:workspaceId', requireWorkspace, asyncHandler(async (req, res) => {
+  const prisma = getPrisma();
+  const count = await prisma.studentWorkspace.count({ where: { userId: req.user.id } });
+  if (count <= 1) throw badRequest('Keep at least one student workspace.');
+  await prisma.studentWorkspace.delete({ where: { id: req.workspace.id } });
+  res.json({ ok: true });
+}));
+
+router.put('/workspaces/:workspaceId/focus-settings', requireWorkspace, validateBody(focusSettingsSchema), asyncHandler(async (req, res) => {
+  const prisma = getPrisma();
+  const focusSettings = await prisma.focusTimerSettings.upsert({
+    where: { workspaceId: req.workspace.id },
+    update: req.body,
+    create: { workspaceId: req.workspace.id, ...req.body }
+  });
+  res.json({ focusSettings });
+}));
+
+module.exports = router;
