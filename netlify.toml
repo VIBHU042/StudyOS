@@ -1,0 +1,10 @@
+"$schema" = "https://open-api.netlify.com/netlify.schema.json"
+
+# The frontend is plain static HTML/CSS/JS, so there is no build command.
+# Its entry point is frontend/index.html, not the repository root.
+[build]
+  publish = "frontend"
+
+# Deliberately no "/* -> /index.html 200" rule: the app switches views in memory
+# and never changes the URL path. A catch-all would also make /api/health return
+# 200, and the app would wrongly believe the cloud backend is online.
