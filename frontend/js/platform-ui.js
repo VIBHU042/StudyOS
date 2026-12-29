@@ -150,6 +150,7 @@
         <button class="nav-btn" data-social="open" data-view="events"><span>Events &amp; Badges</span></button>
         <button class="nav-btn" data-social="open" data-view="rankings"><span>Rankings</span></button>
         <button class="nav-btn" data-social="open" data-view="profile"><span>Profile &amp; Privacy</span></button>
+        <button class="nav-btn" data-social="open" data-view="support"><span>Report to Admin</span></button>
         <button class="nav-btn" data-v4="open-themes"><span>Theme Studio</span><span class="nav-badge">18</span></button>
         ${isAdmin ? `<button class="nav-btn" data-social="open" data-view="admin"><span>Admin</span><span class="nav-badge">RBAC</span></button>` : ''}
       </div>`;

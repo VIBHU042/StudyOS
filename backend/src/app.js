@@ -12,6 +12,8 @@ const assessmentRoutes = require('./routes/assessments');
 const analyticsRoutes = require('./routes/analytics');
 const socialRoutes = require('./routes/social');
 const platformRoutes = require('./routes/platform');
+const supportRoutes = require('./routes/support');
+const adminPortalRoutes = require('./routes/admin');
 
 function createApp() {
   const app = express();
@@ -51,9 +53,11 @@ function createApp() {
     next();
   });
 
-  // REST API (v3 preserved + v4 social platform)
+  // REST API (v3 preserved + v4 social platform + v4.1 support & private admin portal)
   app.use('/api', apiLimiter);
   app.use('/api/auth', authRoutes);
+  app.use('/api/support', supportRoutes);
+  app.use('/api/admin-portal', adminPortalRoutes);
   app.use('/api', socialRoutes);
   app.use('/api', platformRoutes);
   app.use('/api', workspaceRoutes);
@@ -62,9 +66,12 @@ function createApp() {
   app.use('/api/workspaces/:workspaceId', assessmentRoutes);
   app.use('/api/workspaces/:workspaceId', analyticsRoutes);
 
-  // Serve preserved StudyOS frontend
+  // Serve preserved StudyOS frontend + standalone Private Admin Portal page
   const frontendDir = path.resolve(__dirname, '../../frontend');
   app.use(express.static(frontendDir));
+  app.get('/admin', (_req, res) => {
+    res.sendFile(path.join(frontendDir, 'admin.html'));
+  });
   app.get('*', (req, res, next) => {
     if (req.path.startsWith('/api/')) return next();
     res.sendFile(path.join(frontendDir, 'index.html'));

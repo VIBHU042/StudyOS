@@ -184,8 +184,13 @@
             </form>
           ` : `
             <form id="auth-gate-form" class="stack" style="gap:12px" data-mode="${tab}">
-              ${tab === 'register' ? `<div class="field"><label>Full name</label><input class="input" name="name" autocomplete="name" required></div>` : ''}
-              <div class="field"><label>Email</label><input class="input" type="email" name="email" autocomplete="email" required></div>
+              ${tab === 'register' ? `
+                <div class="field"><label>Full name</label><input class="input" name="name" autocomplete="name" required></div>
+                <div class="field"><label>Username (@handle)</label><input class="input mono" name="username" minlength="3" maxlength="24" pattern="[a-zA-Z0-9_]{3,24}" placeholder="e.g. studymaster" autocomplete="username" required></div>
+                <div class="field"><label>Email</label><input class="input" type="email" name="email" autocomplete="email" required></div>
+              ` : `
+                <div class="field"><label>Username or Email</label><input class="input" type="text" name="identifier" placeholder="username or you@example.com" autocomplete="username" required></div>
+              `}
               <div class="field"><label>Password</label><input class="input" type="password" name="password" minlength="8" autocomplete="${tab === 'register' ? 'new-password' : 'current-password'}" required></div>
               <button class="btn btn-primary" type="submit" style="width:100%;justify-content:center">${tab === 'register' ? 'Create Account' : 'Sign in'}</button>
             </form>
@@ -205,12 +210,17 @@
       msg.textContent = '';
       try {
         if (mode === 'login') {
-          const r = await api.login({ email: fd.get('email'), password: fd.get('password') });
+          const r = await api.login({ identifier: fd.get('identifier'), password: fd.get('password') });
           currentUser = r.user;
           toast(`Welcome back, ${currentUser.name}`);
           await detectBackend();
         } else if (mode === 'register') {
-          const r = await api.register({ name: fd.get('name'), email: fd.get('email'), password: fd.get('password') });
+          const r = await api.register({
+            name: fd.get('name'),
+            username: fd.get('username'),
+            email: fd.get('email'),
+            password: fd.get('password')
+          });
           currentUser = r.user;
           activeWorkspaceId = r.defaultWorkspaceId;
           await detectBackend();

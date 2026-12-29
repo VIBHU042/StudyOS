@@ -22,6 +22,7 @@ const env = {
   socketCorsOrigin: process.env.SOCKET_CORS_ORIGIN || process.env.APP_ORIGIN || 'http://localhost:3000',
   databaseUrl: process.env.DATABASE_URL || '',
   sessionCookieName: process.env.SESSION_COOKIE_NAME || 'studyos_session',
+  adminCookieName: process.env.ADMIN_COOKIE_NAME || 'studyos_admin_session',
   sessionTtlDays: Math.max(1, Number(process.env.SESSION_TTL_DAYS) || 30),
   sessionSecret: process.env.SESSION_SECRET || 'dev-only-secret-change-in-production-32bytes',
   resetTokenDebug: process.env.RESET_TOKEN_DEBUG === 'true' || process.env.NODE_ENV !== 'production',

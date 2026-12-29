@@ -1806,6 +1806,136 @@ npm run dev</pre>
     }
   }
 
+  // ---- VIEW 7b: REPORT TO ADMIN — SUPPORT SYSTEM ----
+  async function loadSupport() {
+    S.view = 'support';
+    setActiveNav('support');
+    stopTicker();
+    if (!renderAuthGate('Report to Admin')) return;
+    setHeader('Report to Admin', 'Submit bugs, issues, or feature requests directly to StudyOS Support');
+    try {
+      const r = await api.supportTickets();
+      const tickets = r.tickets || [];
+      let pendingAttachment = null;
+
+      renderMain(`
+        <div class="stack" style="gap:16px">
+          <form id="social-support-form" class="card stack" style="padding:16px;gap:12px">
+            <strong>New Support Report</strong>
+            <div class="form-grid">
+              <div class="field"><label>Title</label><input class="input" name="title" minlength="3" maxlength="140" placeholder="Short summary of the issue" required></div>
+              <div class="field"><label>Category</label>
+                <select class="select" name="category">
+                  <option value="bug">Bug / Error</option>
+                  <option value="login">Login / Account</option>
+                  <option value="tracker">Study Tracker / Timer</option>
+                  <option value="xp_streak">XP / Streak</option>
+                  <option value="events_rankings">Events &amp; Rankings</option>
+                  <option value="feature">Feature Request</option>
+                  <option value="other">Other</option>
+                </select>
+              </div>
+              <div class="field span-2"><label>Description</label><textarea class="textarea" name="description" minlength="5" maxlength="4000" placeholder="What happened? Steps to reproduce help us fix it faster." required></textarea></div>
+              <div class="field span-2"><label>Optional screenshot (PNG / JPEG / WebP, max 2 MB)</label><input class="input" type="file" id="support-file" accept="image/png,image/jpeg,image/webp"></div>
+            </div>
+            <div id="support-file-info" style="font-size:12px;color:var(--text-muted)"></div>
+            <div class="row-wrap" style="justify-content:flex-end">
+              <button type="submit" class="btn btn-primary">Submit Report</button>
+            </div>
+          </form>
+
+          <div class="card" style="padding:16px">
+            <strong style="display:block;margin-bottom:10px">My Submitted Reports (${tickets.length})</strong>
+            ${tickets.length === 0 ? `<div style="font-size:13px;color:var(--text-muted)">No support reports submitted yet.</div>` : `
+              <div class="stack" style="gap:12px">
+                ${tickets.map(t => `
+                  <div style="border:1px solid var(--border);border-radius:12px;padding:12px">
+                    <div class="between" style="flex-wrap:wrap;gap:6px;margin-bottom:6px">
+                      <strong>${esc(t.title)}</strong>
+                      <div class="row-wrap" style="gap:6px">
+                        <span class="badge">${esc(t.category)}</span>
+                        <span class="badge ${t.status === 'Resolved' ? 'badge-ok' : 'badge-accent'}">${esc(t.status)}</span>
+                      </div>
+                    </div>
+                    <p style="margin:0 0 8px;font-size:13px;color:var(--text-secondary);white-space:pre-wrap">${esc(t.description)}</p>
+                    <div style="font-size:11px;color:var(--text-muted);margin-bottom:8px">Submitted ${esc(new Date(t.createdAt).toLocaleString())}</div>
+                    ${(t.consents || []).filter(c => c.status === 'pending' || c.status === 'granted').map(c => `
+                      <div class="notice info" style="margin-bottom:8px;justify-content:space-between;flex-wrap:wrap;gap:8px">
+                        <span>Admin requested temporary <strong>${esc(c.scope)}</strong> access: ${esc(c.reason)} (expires ${esc(new Date(c.expiresAt).toLocaleString())}) — <strong>${esc(c.status)}</strong></span>
+                        <div class="row-wrap" style="gap:6px">
+                          ${c.status === 'pending' ? `<button type="button" class="btn btn-sm btn-primary" data-social="consent-resp" data-id="${esc(c.id)}" data-act="grant">Grant Consent</button>` : ''}
+                          <button type="button" class="btn btn-sm btn-danger" data-social="consent-resp" data-id="${esc(c.id)}" data-act="revoke">Revoke</button>
+                        </div>
+                      </div>`).join('')}
+                    ${(t.messages || []).length ? `
+                      <div class="stack" style="gap:6px;margin-bottom:8px;padding-left:10px;border-left:2px solid var(--border)">
+                        ${t.messages.map(m => `<div style="font-size:12.5px"><strong>${m.senderType === 'admin' ? 'Support' : 'You'}:</strong> ${esc(m.body)} <span style="font-size:11px;color:var(--text-muted)">(${esc(fmtTime(m.createdAt))})</span></div>`).join('')}
+                      </div>` : ''}
+                    <form class="row-wrap support-reply-form" data-ticket-id="${esc(t.id)}" style="gap:6px">
+                      <input class="input" name="body" placeholder="Write a reply…" style="flex:1;min-width:180px" required>
+                      <button type="submit" class="btn btn-sm">Reply</button>
+                    </form>
+                  </div>`).join('')}
+              </div>`}
+          </div>
+        </div>`);
+
+      document.getElementById('support-file')?.addEventListener('change', (e) => {
+        const f = e.target.files?.[0];
+        const info = document.getElementById('support-file-info');
+        if (!f) { pendingAttachment = null; info.textContent = ''; return; }
+        if (!['image/png', 'image/jpeg', 'image/webp'].includes(f.type)) {
+          toast('Only PNG, JPEG, or WebP screenshots are allowed.', true);
+          e.target.value = '';
+          pendingAttachment = null;
+          return;
+        }
+        if (f.size > 2 * 1024 * 1024) {
+          toast('Screenshot must be under 2 MB.', true);
+          e.target.value = '';
+          pendingAttachment = null;
+          return;
+        }
+        const reader = new FileReader();
+        reader.onload = () => {
+          pendingAttachment = String(reader.result);
+          info.textContent = `Attached: ${f.name} (${Math.round(f.size / 1024)} KB)`;
+        };
+        reader.readAsDataURL(f);
+      });
+
+      document.getElementById('social-support-form')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        try {
+          await api.createSupportTicket({
+            title: String(fd.get('title')).trim(),
+            category: String(fd.get('category')),
+            description: String(fd.get('description')).trim(),
+            attachmentDataUrl: pendingAttachment
+          });
+          toast('Support report submitted!');
+          loadSupport();
+        } catch (err) { toast(err.message, true); }
+      });
+
+      document.querySelectorAll('.support-reply-form').forEach(form => {
+        form.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const body = String(new FormData(form).get('body') || '').trim();
+          if (!body) return;
+          try {
+            await api.replySupportTicket(form.dataset.ticketId, body);
+            toast('Reply sent.');
+            loadSupport();
+          } catch (err) { toast(err.message, true); }
+        });
+      });
+    } catch (err) {
+      renderMain(`<div class="notice warn"><span>${esc(err.message)}</span></div>`);
+    }
+  }
+
   function openSocialView(view) {
     if (view === 'friends') return loadFriends();
     if (view === 'rooms') return loadRooms();
@@ -1813,10 +1943,20 @@ npm run dev</pre>
     if (view === 'events') return loadEvents();
     if (view === 'rankings') return loadRankings();
     if (view === 'profile') return loadMyProfile();
+    if (view === 'support') return loadSupport();
     if (view === 'admin') return loadAdmin();
   }
 
-  document.addEventListener('click', (e) => {
+  document.addEventListener('click', async (e) => {
+    const cBtn = e.target.closest('[data-social="consent-resp"]');
+    if (cBtn) {
+      try {
+        await api.respondSupportConsent(cBtn.dataset.id, cBtn.dataset.act);
+        toast(cBtn.dataset.act === 'grant' ? 'Temporary consent granted.' : 'Consent revoked.');
+        loadSupport();
+      } catch (err) { toast(err.message, true); }
+      return;
+    }
     const el = e.target.closest('[data-social="rank-filter"]');
     if (!el) return;
     loadRankings(el.dataset.scope, el.dataset.metric);

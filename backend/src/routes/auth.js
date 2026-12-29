@@ -37,7 +37,8 @@ async function issueSession(prisma, userId, req, res) {
 }
 
 const registerSchema = z.object({
-  name: z.string().min(1).max(80),
+  name: z.string().min(1).max(80).optional(),
+  username: z.string().min(3).max(24).optional(),
   email: z.string().email().max(160),
   password: z.string().min(8).max(128),
   timezone: z.string().max(64).optional(),
@@ -45,7 +46,9 @@ const registerSchema = z.object({
 });
 
 const loginSchema = z.object({
-  email: z.string().email(),
+  identifier: z.string().min(1).max(160).optional(),
+  email: z.string().min(1).max(160).optional(),
+  username: z.string().min(1).max(60).optional(),
   password: z.string().min(1)
 });
 
@@ -60,13 +63,25 @@ router.post('/register', authLimiter, validateBody(registerSchema), asyncHandler
   const existing = await prisma.user.findUnique({ where: { email } });
   if (existing) throw conflict('An account with this email already exists.');
 
-  const { generateStudyOsId } = require('../utils/id');
+  const { generateStudyOsId, normalizeUsername, isValidUsername } = require('../utils/id');
+  let cleanUsername = null;
+  if (req.body.username) {
+    cleanUsername = normalizeUsername(req.body.username);
+    if (!isValidUsername(cleanUsername)) {
+      throw badRequest('Username must be 3–24 lowercase letters, numbers, or underscores.');
+    }
+    const taken = await prisma.user.findUnique({ where: { username: cleanUsername } });
+    if (taken) throw conflict('That username is already taken.');
+  }
+
+  const displayName = String(req.body.name || cleanUsername || email.split('@')[0]).trim();
   const isAdmin = env.adminEmails.includes(email);
 
   const user = await prisma.user.create({
     data: {
-      name: req.body.name.trim(),
+      name: displayName,
       email,
+      username: cleanUsername,
       passwordHash: hashPassword(req.body.password),
       timezone: req.body.timezone || 'Asia/Kolkata',
       role: isAdmin ? 'admin' : 'user',
@@ -112,10 +127,18 @@ router.post('/register', authLimiter, validateBody(registerSchema), asyncHandler
 
 router.post('/login', authLimiter, validateBody(loginSchema), asyncHandler(async (req, res) => {
   const prisma = getPrisma();
-  const email = req.body.email.trim().toLowerCase();
-  const user = await prisma.user.findUnique({ where: { email } });
+  const rawId = String(req.body.identifier || req.body.email || req.body.username || '').trim().toLowerCase().replace(/^@+/, '');
+  if (!rawId) throw badRequest('Email or username is required.');
+
+  const user = rawId.includes('@')
+    ? await prisma.user.findUnique({ where: { email: rawId } })
+    : await prisma.user.findFirst({ where: { OR: [{ username: rawId }, { email: rawId }] } });
+
   if (!user || !verifyPassword(req.body.password, user.passwordHash)) {
-    throw unauthorized('Invalid email or password.');
+    throw unauthorized('Invalid username/email or password.');
+  }
+  if (user.suspended) {
+    throw unauthorized(user.suspendedReason ? `Account suspended: ${user.suspendedReason}` : 'Your account has been suspended.');
   }
   await issueSession(prisma, user.id, req, res);
   res.json({

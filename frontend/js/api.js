@@ -175,6 +175,12 @@ window.StudyAPI = (function () {
     adminStats: () => request('/admin/stats'),
     adminUsers: () => request('/admin/users'),
     adminCreateEvent: (body) => request('/admin/events', { method: 'POST', body }),
-    adminAnnouncement: (body) => request('/admin/announcements', { method: 'POST', body })
+    adminAnnouncement: (body) => request('/admin/announcements', { method: 'POST', body }),
+
+    // v4.1 Report to Admin — User Support Tickets & Consent Controls
+    supportTickets: () => request('/support/tickets'),
+    createSupportTicket: (body) => request('/support/tickets', { method: 'POST', body }),
+    replySupportTicket: (ticketId, body) => request(`/support/tickets/${ticketId}/reply`, { method: 'POST', body: { body } }),
+    respondSupportConsent: (consentId, action) => request(`/support/consents/${consentId}/respond`, { method: 'POST', body: { action } })
   };
 })();

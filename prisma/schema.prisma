@@ -21,10 +21,13 @@ model User {
   onboarded    Boolean  @default(false)
   studyOsId    String?  @unique          // Public ID e.g. SOS-84K2M9
   username     String?  @unique          // Lowercase handle e.g. studymaster
-  isOnline     Boolean  @default(false)
-  lastSeenAt   DateTime @default(now())
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  isOnline        Boolean   @default(false)
+  lastSeenAt      DateTime  @default(now())
+  suspended       Boolean   @default(false)
+  suspendedReason String    @default("")
+  suspendedAt     DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
 
   // v3 relations
   sessions    AuthSession[]
@@ -44,6 +47,11 @@ model User {
   notifications      Notification[]
   eventParticipations EventParticipation[]
   adminAuditLogs     AdminAuditLog[]
+
+  // v4.1 support & admin account linking relations
+  supportTickets      SupportTicket[]
+  supportConsents     SupportConsentGrant[]
+  adminLinks          AdminLinkedAccount[]
 
   // v4 social relations
   sentRequests       FriendRequest[]      @relation("FriendReqSender")
@@ -65,6 +73,7 @@ model User {
   @@index([username])
   @@index([studyOsId])
   @@index([role])
+  @@index([suspended])
 }
 
 model OAuthAccount {
@@ -1007,4 +1016,124 @@ model AdminAuditLog {
 
   @@index([adminId])
   @@index([createdAt])
+}
+
+// ============================================================
+// PRIVATE ADMIN AUTH, LINKED ACCOUNTS & SUPPORT SYSTEM (v4.1)
+// ============================================================
+
+model AdminAccount {
+  id                 String    @id @default(cuid())
+  username           String    @unique
+  passwordHash       String
+  mustChangePassword Boolean   @default(true)
+  isActive           Boolean   @default(true)
+  lastLoginAt        DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  sessions       AdminSession[]
+  linkedAccounts AdminLinkedAccount[]
+  actionLogs     AdminActionLog[]
+}
+
+model AdminSession {
+  id        String   @id @default(cuid())
+  tokenHash String   @unique
+  adminId   String
+  userAgent String?
+  ip        String?
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  admin AdminAccount @relation(fields: [adminId], references: [id], onDelete: Cascade)
+
+  @@index([adminId])
+  @@index([expiresAt])
+}
+
+model AdminLinkedAccount {
+  id       String   @id @default(cuid())
+  adminId  String
+  userId   String
+  slot     Int      @default(1) // 1 or 2 (max 2 personally owned normal accounts)
+  label    String   @default("")
+  isActive Boolean  @default(false)
+  linkedAt DateTime @default(now())
+
+  admin AdminAccount @relation(fields: [adminId], references: [id], onDelete: Cascade)
+  user  User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([adminId, userId])
+  @@index([adminId])
+}
+
+model AdminActionLog {
+  id          String   @id @default(cuid())
+  adminId     String
+  action      String
+  targetType  String
+  targetId    String?
+  detailsJson Json     @default("{}")
+  createdAt   DateTime @default(now())
+
+  admin AdminAccount @relation(fields: [adminId], references: [id], onDelete: Cascade)
+
+  @@index([adminId])
+  @@index([createdAt])
+}
+
+model SupportTicket {
+  id                String   @id @default(cuid())
+  userId            String
+  title             String
+  category          String   @default("bug") // bug | login | tracker | xp_streak | events_rankings | feature | other
+  description       String
+  attachmentDataUrl String?  // Validated image data URL (png/jpeg/webp <= 2MB)
+  attachmentMime    String?
+  status            String   @default("Open") // Open | In Progress | Waiting for User | Resolved
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  user     User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages SupportMessage[]
+  consents SupportConsentGrant[]
+
+  @@index([userId])
+  @@index([status])
+  @@index([createdAt])
+}
+
+model SupportMessage {
+  id             String   @id @default(cuid())
+  ticketId       String
+  senderType     String   // user | admin
+  senderName     String
+  body           String
+  isInternalNote Boolean  @default(false)
+  createdAt      DateTime @default(now())
+
+  ticket SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  @@index([ticketId, createdAt])
+}
+
+model SupportConsentGrant {
+  id                 String    @id @default(cuid())
+  ticketId           String
+  userId             String
+  requestedByAdminId String
+  scope              String    // e.g. "study_summary" | "xp_ledger" | "exam_tracks"
+  reason             String
+  status             String    @default("pending") // pending | granted | revoked | expired
+  expiresAt          DateTime
+  grantedAt          DateTime?
+  revokedAt          DateTime?
+  createdAt          DateTime  @default(now())
+
+  ticket SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  user   User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([ticketId])
+  @@index([userId, status])
 }
