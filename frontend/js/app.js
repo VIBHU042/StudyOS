@@ -678,19 +678,51 @@
     }
   }
 
-  function stopTimer() {
+  function emitTimerSync(status) {
+    const sub = state.data?.subjects?.find(s => s.id === state.timer.subjectId);
+    window.dispatchEvent(new CustomEvent('studyos:timer-changed', {
+      detail: {
+        status,
+        phase: state.timer.phase,
+        subjectName: sub?.name || '',
+        activity: state.timer.phase === 'break' ? 'Break' : 'Focus Block',
+        accumulatedSec: Math.max(0, Number(state.timer.accumulatedSec) || 0),
+        timerStartedAt: status === 'studying' || status === 'break' ? new Date(state.timer.lastResumedAtMs || Date.now()).toISOString() : null
+      }
+    }));
+  }
+
+  function syncElapsedFromClock() {
+    if (state.timer.running && state.timer.lastResumedAtMs) {
+      state.timer.elapsedSec = (Number(state.timer.accumulatedSec) || 0) +
+        Math.max(0, Math.floor((Date.now() - state.timer.lastResumedAtMs) / 1000));
+    }
+  }
+
+  function stopTimer(silent = false) {
+    if (state.timer.running) {
+      syncElapsedFromClock();
+      state.timer.accumulatedSec = state.timer.elapsedSec;
+    }
     state.timer.running = false;
+    state.timer.lastResumedAtMs = null;
     if (state.timer.intervalId) {
       clearInterval(state.timer.intervalId);
       state.timer.intervalId = null;
+    }
+    if (!silent) {
+      emitTimerSync(state.timer.elapsedSec > 0 ? 'paused' : 'idle');
     }
   }
 
   function startTimerInterval() {
     if (state.timer.intervalId) clearInterval(state.timer.intervalId);
+    state.timer.accumulatedSec = Math.max(0, Number(state.timer.elapsedSec) || 0);
+    state.timer.lastResumedAtMs = Date.now();
     state.timer.running = true;
+    emitTimerSync(state.timer.phase === 'break' ? 'break' : 'studying');
     state.timer.intervalId = setInterval(() => {
-      state.timer.elapsedSec += 1;
+      syncElapsedFromClock();
       updateClockDOM();
       if (state.timer.mode === 'pomodoro' && state.timer.elapsedSec >= state.timer.targetSec) {
         completeCurrentPhase();

@@ -1739,5 +1739,18 @@ npm run dev</pre>
     if (S.view) openSocialView(S.view);
   });
 
+  window.addEventListener('studyos:timer-changed', (e) => {
+    const d = e.detail || {};
+    if (!S.roomId || !sess()?.getUser()) return;
+    syncRoomTimerBoth({
+      timerStatus: d.status || 'idle',
+      currentSubject: d.subjectName || '',
+      currentActivity: d.activity || '',
+      accumulatedSec: Math.max(0, Number(d.accumulatedSec) || 0),
+      timerStartedAt: d.timerStartedAt || null
+    });
+    if (S.view === 'room') renderRoomParticipants();
+  });
+
   window.StudySocialApp = { openView: openSocialView, openRoom, openFriendProfile, openNotifications };
 })();
