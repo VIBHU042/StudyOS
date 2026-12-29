@@ -39,15 +39,26 @@ services:
       - "3000:3000"
 
   # Optional AI router profile: docker compose --profile ai up -d
+  # Bound to localhost only — FreeLLMAPI is single-user and must not be exposed publicly.
   freellmapi:
     profiles: ["ai"]
     image: ghcr.io/tashfeenahmed/freellmapi:latest
     container_name: studyos-freellmapi
     restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: 3001
+      FREELLMAPI_HOST_BIND: 127.0.0.1
     ports:
-      - "3001:3001"
+      - "127.0.0.1:3001:3001"
     volumes:
-      - freellmapi_data:/app/data
+      - freellmapi_data:/app/server/data
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/api/ping').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
 
 volumes:
   studyos_pgdata:
