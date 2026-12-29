@@ -25,7 +25,7 @@ async function requireAuth(req, res, next) {
       where: { tokenHash },
       include: {
         user: {
-          select: { id: true, email: true, name: true, timezone: true, createdAt: true }
+          select: { id: true, email: true, name: true, username: true, studyOsId: true, role: true, onboarded: true, timezone: true, createdAt: true }
         }
       }
     });

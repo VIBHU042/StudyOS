@@ -1,88 +1,56 @@
-# StudyOS v3 — Full-Stack Web App
+# StudyOS v4 — Multiplayer Social Study Platform
 
-Production-ready full-stack upgrade of **StudyOS v2** built with:
+An all-in-one academic workspace combining a clean study planner, Focus Center (with custom `3h / 1h` Pomodoro & Zen Fullscreen Studio), **Google Sign-In**, **18-preset Theme Studio**, **Friend Activity Dashboards**, **real-time multiplayer Study Rooms (Socket.IO)**, **WhatsApp/Discord-style Chat + 20 Original SVG Stickers**, **Events & XP Economy**, **Admin Dashboard**, and an optional **AI Study Coach via FreeLLMAPI**.
 
-- **Frontend:** Preserved StudyOS v2 HTML, CSS & modular JavaScript (`frontend/`) — Light & Dark themes, Cobalt accent, Zen Fullscreen Studio, custom `3h / 1h` Pomodoro, offline sync queue (`Saved / Saving / Offline / Pending sync / Sync failed`).
-- **Backend:** Node.js + Express REST API (`backend/`) — cookie-based server-managed sessions, `scrypt` password hashing, Zod validation, Helmet security headers, rate limiting, and atomic database transactions.
-- **Database:** PostgreSQL 16 + Prisma ORM (`prisma/schema.prisma`).
-- **AI Study Coach (Optional):** Integrated with **[FreeLLMAPI](https://github.com/tashfeenahmed/freellmapi)** (`POST ${FREELLMAPI_BASE_URL}/chat/completions`) via server-side proxy — zero API keys exposed to the browser.
+## What's Inside
 
-## Project Structure
+- **Frontend (`frontend/`)**: Preserved StudyOS v2/v3 visual identity + Theme Engine (`themes.css`, `theme-studio.js`), Socket.IO client wrapper (`realtime-client.js`), offline sync queue (`offline.js`), timestamp timer engine (`timer-engine.js`), and AI Coach / Auth bridge (`bridge.js`, `platform-ui.js`).
+- **Backend (`backend/`)**: Express REST API + authenticated **Socket.IO** server (`realtime/socketServer.js`), **Google OAuth / OpenID Connect** (`googleAuthService.js`), mutual friends & privacy controls (`socialService.js`), Study Rooms with owner/moderator/member RBAC (`roomService.js`), direct/group messaging & stickers (`messagingService.js`), verified events & admin audit logging (`eventsService.js`), authoritative server-side XP & streaks (`gamificationService.js`), v2→v3/v4 migration (`migrationService.js`), and **FreeLLMAPI** AI proxy (`aiService.js`).
+- **Database (`prisma/schema.prisma`)**: Additive PostgreSQL + Prisma schema preserving all v3 models plus 24+ new social, room, chat, sticker, theme, event, badge, notification, and admin audit models.
+- **Seed Data (`prisma/seed.js`)**: Seeds 8 exam tracks, **18 original inspired theme presets**, **5 original SVG sticker packs (20 vector stickers)**, starter badges, XP store items, and 2 events.
 
-```text
-studyos/
-├── frontend/
-│   ├── index.html
-│   ├── css/                  # tokens.css, app.css (preserved StudyOS v2 design)
-│   ├── js/                   # api.js, offline.js, timer-engine.js, bridge.js, views.js, app.js, charts.js, tracks.js, icons.js
-│   └── assets/
-├── backend/
-│   ├── package.json
-│   └── src/
-│       ├── config/env.js
-│       ├── db/prisma.js
-│       ├── middleware/       # auth, errorHandler, rateLimit, validate
-│       ├── routes/           # auth, workspaces, study, timer, assessments, analytics (incl. migration & AI)
-│       ├── services/         # gamification, workspace, timer, analytics, migration, ai (FreeLLMAPI)
-│       ├── utils/            # crypto, dates, errors, tracks
-│       ├── app.js
-│       └── server.js
-├── prisma/
-│   ├── schema.prisma
-│   ├── migrations/
-│   └── seed.js
-├── tests/
-│   └── api.test.js
-├── docker-compose.yml
-├── Dockerfile
-├── .env.example
-└── StudyOS-v2.html           # Original standalone build preserved as reference
-```
+## Local Development Setup
 
-## Quick Start (Local Development)
-
-1. **Configure environment:**
+1. **Copy environment template and fill values:**
    ```bash
    cp .env.example .env
    ```
-2. **Start PostgreSQL 16 (Docker):**
+2. **Start PostgreSQL 16:**
    ```bash
    docker compose up -d db
    ```
-3. **Install dependencies, run migrations & seed exam tracks:**
+3. **Install backend dependencies, migrate & seed:**
    ```bash
    cd backend
    npm install
-   npx prisma migrate dev --schema=../prisma/schema.prisma --name init
+   npx prisma migrate dev --schema=../prisma/schema.prisma --name v4_social_platform
    node ../prisma/seed.js
    ```
-4. **Start the server:**
+4. **Start the server (Express + Socket.IO):**
    ```bash
    npm run dev
    ```
    Open `http://localhost:3000`.
 
-## Enable AI Study Coach via FreeLLMAPI
+## Manual Configuration Checklist (Before Going Live)
 
-1. Run FreeLLMAPI (either via Docker profile `docker compose --profile ai up -d` or following [tashfeenahmed/freellmapi](https://github.com/tashfeenahmed/freellmapi)).
-2. Create a unified API key in the FreeLLMAPI dashboard.
-3. Add to `.env`:
-   ```env
-   FREELLMAPI_BASE_URL=http://127.0.0.1:3001/v1
-   FREELLMAPI_API_KEY=freellmapi-your-unified-key
-   FREELLMAPI_MODEL=auto
+1. **Google Sign-In (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_CALLBACK_URL`)**
+   - Open [Google Cloud Console → Credentials](https://console.cloud.google.com/apis/credentials).
+   - Create an **OAuth 2.0 Client ID** (Web application).
+   - Add authorized redirect URI: `https://<your-domain>/api/auth/google/callback` (and `http://localhost:3000/api/auth/google/callback` for local dev).
+2. **Secrets & Domain**
+   - Set a strong random `SESSION_SECRET` (32+ chars).
+   - Set `APP_ORIGIN` and `SOCKET_CORS_ORIGIN` to your public HTTPS URL.
+   - Set `ADMIN_EMAILS=you@gmail.com` to unlock the protected `/api/admin/*` dashboard routes.
+3. **Database Backup**
+   ```bash
+   pg_dump "$DATABASE_URL" > studyos_backup_$(date +%Y%m%d).sql
    ```
-4. Restart the backend and click **AI Coach** in the StudyOS top bar.
+4. **Optional AI Study Coach (FreeLLMAPI)**
+   - Run `docker compose --profile ai up -d` (locked to `127.0.0.1:3001`), add provider keys in its dashboard, and paste the unified key into `FREELLMAPI_API_KEY`.
 
-## Run Automated Tests
-
-The test suite uses Node.js 22's built-in test runner (`node:test`) and validates password hashing, tokens, timezone dates, authoritative server-side XP & weekly freeze limits, multi-tab active timer locking, sleep-gap detection, atomic idempotent lap-to-routine sync, lecture timestamp memory, streak calculation, and StudyOS v2 → v3 backup migration:
+## Running Tests
 
 ```bash
-node --test tests/api.test.js
+node --test tests/*.test.js
 ```
-
-## Migrating Existing StudyOS v2 Data
-
-1. In StudyOS v2, open **Settings & Data → Export Student JSON**.
-2. In StudyOS v3 (signed in), call `POST /api/workspaces/:workspaceId/migration/preview` (dry-run duplicate check) and then `POST /api/workspaces/:workspaceId/migration/import`.

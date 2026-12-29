@@ -10,6 +10,8 @@ const studyRoutes = require('./routes/study');
 const timerRoutes = require('./routes/timer');
 const assessmentRoutes = require('./routes/assessments');
 const analyticsRoutes = require('./routes/analytics');
+const socialRoutes = require('./routes/social');
+const platformRoutes = require('./routes/platform');
 
 function createApp() {
   const app = express();
@@ -35,12 +37,14 @@ function createApp() {
 
   // Health check
   app.get('/api/health', (_req, res) => {
-    res.json({ status: 'ok', service: 'studyos-v3', time: new Date().toISOString() });
+    res.json({ status: 'ok', service: 'studyos-v4', realtime: 'socket.io', time: new Date().toISOString() });
   });
 
-  // REST API
+  // REST API (v3 preserved + v4 social platform)
   app.use('/api', apiLimiter);
   app.use('/api/auth', authRoutes);
+  app.use('/api', socialRoutes);
+  app.use('/api', platformRoutes);
   app.use('/api', workspaceRoutes);
   app.use('/api/workspaces/:workspaceId', studyRoutes);
   app.use('/api/workspaces/:workspaceId', timerRoutes);

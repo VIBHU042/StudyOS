@@ -7,18 +7,78 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-model User {
-  id           String               @id @default(cuid())
-  email        String               @unique
-  passwordHash String
-  name         String
-  timezone     String               @default("Asia/Kolkata")
-  createdAt    DateTime             @default(now())
-  updatedAt    DateTime             @updatedAt
+// ============================================================
+// CORE IDENTITY, OAUTH & PROFILES (StudyOS v3 + v4 additive)
+// ============================================================
 
-  sessions      AuthSession[]
-  resetTokens   PasswordResetToken[]
-  workspaces    StudentWorkspace[]
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String?  // Optional for Google-only accounts
+  name         String
+  timezone     String   @default("Asia/Kolkata")
+  role         String   @default("user") // user | admin
+  onboarded    Boolean  @default(false)
+  studyOsId    String?  @unique          // Public ID e.g. SOS-84K2M9
+  username     String?  @unique          // Lowercase handle e.g. studymaster
+  isOnline     Boolean  @default(false)
+  lastSeenAt   DateTime @default(now())
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  // v3 relations
+  sessions    AuthSession[]
+  resetTokens PasswordResetToken[]
+  workspaces  StudentWorkspace[]
+
+  // v4 identity, privacy & theme relations
+  oauthAccounts      OAuthAccount[]
+  profile            UserProfile?
+  userSettings       UserSettings?
+  privacySettings    PrivacySettings?
+  customThemes       Theme[]
+  activeTheme        UserTheme?
+  badges             UserBadge[]
+  favoriteStickers   UserFavoriteSticker[]
+  recentStickers     UserRecentSticker[]
+  notifications      Notification[]
+  eventParticipations EventParticipation[]
+  adminAuditLogs     AdminAuditLog[]
+
+  // v4 social relations
+  sentRequests       FriendRequest[]      @relation("FriendReqSender")
+  receivedRequests   FriendRequest[]      @relation("FriendReqReceiver")
+  friendshipsA       Friendship[]         @relation("FriendshipA")
+  friendshipsB       Friendship[]         @relation("FriendshipB")
+  blockedUsers       BlockedUser[]        @relation("Blocker")
+  blockedByUsers     BlockedUser[]        @relation("Blocked")
+  ownedRooms         StudyRoom[]          @relation("RoomOwner")
+  roomMemberships    RoomMember[]
+  sentRoomInvites    RoomInvitation[]     @relation("RoomInviter")
+  gotRoomInvites     RoomInvitation[]     @relation("RoomInvitee")
+  conversationsOwned Conversation[]       @relation("ConvOwner")
+  conversationMembers ConversationMember[]
+  messagesSent       Message[]            @relation("MessageSender")
+  messageReactions   MessageReaction[]
+  rankingEntry       RankingPreference?
+
+  @@index([username])
+  @@index([studyOsId])
+  @@index([role])
+}
+
+model OAuthAccount {
+  id                String   @id @default(cuid())
+  userId            String
+  provider          String   // google
+  providerAccountId String
+  email             String?
+  createdAt         DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
 }
 
 model AuthSession {
@@ -49,6 +109,107 @@ model PasswordResetToken {
   @@index([userId])
 }
 
+model UserProfile {
+  id           String   @id @default(cuid())
+  userId       String   @unique
+  displayName  String
+  avatarUrl    String   @default("")
+  avatarFrame  String   @default("")
+  bio          String   @default("")
+  examTrackIds Json     @default("[]") // Supports multiple simultaneous exam tracks
+  targetYear   String   @default("2027")
+  updatedAt    DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model UserSettings {
+  id                 String   @id @default(cuid())
+  userId             String   @unique
+  dashboardLayoutJson Json    @default("[\"milestones\",\"kpis\",\"subjects\",\"ring\",\"weekChart\",\"recent\"]")
+  notificationsJson  Json     @default("{\"friendRequests\":true,\"roomInvites\":true,\"messages\":true,\"events\":true,\"achievements\":true}")
+  updatedAt          DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model PrivacySettings {
+  id                   String   @id @default(cuid())
+  userId               String   @unique
+  profileVisibility    String   @default("friends") // public | friends | private
+  showStudyHours       Boolean  @default(true)
+  showDailyGoals       Boolean  @default(true)
+  showSubjectBreakdown Boolean  @default(false)
+  showHabits           Boolean  @default(false)
+  showActivityTimeline Boolean  @default(false)
+  showCurrentTimer     Boolean  @default(true)
+  showExamTargets      Boolean  @default(true)
+  showXpLevel          Boolean  @default(true)
+  updatedAt            DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model RankingPreference {
+  id          String   @id @default(cuid())
+  userId      String   @unique
+  optInGlobal Boolean  @default(false)
+  optInFriend Boolean  @default(true)
+  optInExam   Boolean  @default(false)
+  updatedAt   DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// ============================================================
+// THEME STUDIO
+// ============================================================
+
+model Theme {
+  id                 String   @id @default(cuid())
+  slug               String?  @unique
+  ownerId            String?  // Null = system preset theme
+  name               String
+  category           String   @default("custom") // hero | cosmic | minimal | nature | custom
+  appearance         String   @default("dark")   // light | dark
+  primaryColor       String   @default("#1f4db8")
+  secondaryColor     String   @default("#0f766e")
+  bgColor            String   @default("#0f1216")
+  surfaceColor       String   @default("#161b22")
+  sidebarColor       String   @default("#12161c")
+  gradientCss        String   @default("")
+  cardOpacity        Float    @default(0.96)
+  glassBlurPx        Int      @default(0)
+  borderRadiusPx     Int      @default(14)
+  accentGlow         Float    @default(0)
+  bgImageUrl         String   @default("")
+  animationIntensity String   @default("subtle") // none | subtle | normal
+  isSystem           Boolean  @default(false)
+  isStoreItem        Boolean  @default(false)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  owner      User?       @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  activeFor  UserTheme[]
+
+  @@index([ownerId])
+  @@index([isSystem])
+}
+
+model UserTheme {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  themeId   String
+  updatedAt DateTime @updatedAt
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  theme Theme @relation(fields: [themeId], references: [id], onDelete: Cascade)
+}
+
+// ============================================================
+// STUDY WORKSPACES, EXAMS, ROUTINE, TIMERS, TESTS (v3 preserved)
+// ============================================================
+
 model ExamTrack {
   id                String             @id
   name              String
@@ -72,6 +233,7 @@ model StudentWorkspace {
   name                String
   trackId             String?
   trackName           String   @default("Custom Exam / Study Goal")
+  examTrackIdsJson    Json     @default("[]")
   targetYear          String   @default("2027")
   markCorrect         Float    @default(4)
   markIncorrect       Float    @default(-1)
@@ -81,13 +243,14 @@ model StudentWorkspace {
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
 
-  user             User                @relation(fields: [userId], references: [id], onDelete: Cascade)
-  track            ExamTrack?          @relation(fields: [trackId], references: [id], onDelete: SetNull)
+  user             User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  track            ExamTrack?           @relation(fields: [trackId], references: [id], onDelete: SetNull)
   settings         StudentSettings?
   focusSettings    FocusTimerSettings?
   subjects         Subject[]
   chapters         Chapter[]
   studySessions    StudySession[]
+  breakLogs        StudyBreakLog[]
   dailyCompletions DailyCompletion[]
   timerSessions    TimerSession[]
   timerLaps        TimerLap[]
@@ -106,7 +269,7 @@ model StudentWorkspace {
 model StudentSettings {
   id                  String   @id @default(cuid())
   workspaceId         String   @unique
-  weekStartDay        Int      @default(1) // 1 = Monday
+  weekStartDay        Int      @default(1)
   lectureDailyMin     Int      @default(120)
   mathsDailyQuestions Int      @default(25)
   lrDailyChapters     Int      @default(2)
@@ -121,7 +284,7 @@ model StudentSettings {
 model FocusTimerSettings {
   id          String   @id @default(cuid())
   workspaceId String   @unique
-  mode        String   @default("pomodoro") // stopwatch | countdown | pomodoro
+  mode        String   @default("pomodoro")
   focusMin    Int      @default(50)
   breakMin    Int      @default(10)
   rounds      Int      @default(3)
@@ -165,7 +328,7 @@ model Chapter {
   workspaceId           String
   subjectId             String
   name                  String
-  status                String   @default("In Progress") // Not Started | In Progress | Revised | Mastered
+  status                String   @default("In Progress")
   confidence            Int      @default(3)
   lectureTotalMin       Int      @default(0)
   lastVideoTimestampSec Int      @default(0)
@@ -192,7 +355,7 @@ model StudySession {
   clientId        String?
   timerLapId      String?  @unique
   chapterName     String   @default("")
-  localDate       String   // YYYY-MM-DD in user's timezone
+  localDate       String
   activity        String   @default("Study")
   minutes         Int
   durationSec     Int      @default(0)
@@ -203,7 +366,7 @@ model StudySession {
   lectureStartSec Int?
   lectureEndSec   Int?
   notes           String   @default("")
-  source          String   @default("manual") // manual | timer | migration
+  source          String   @default("manual")
   xpAwarded       Int      @default(0)
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
@@ -217,6 +380,20 @@ model StudySession {
   @@index([workspaceId, localDate])
   @@index([workspaceId, subjectId])
   @@index([workspaceId, chapterId])
+}
+
+model StudyBreakLog {
+  id          String   @id @default(cuid())
+  workspaceId String
+  localDate   String
+  minutes     Int
+  kind        String   @default("break") // break | distraction | rest
+  notes       String   @default("")
+  createdAt   DateTime @default(now())
+
+  workspace StudentWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, localDate])
 }
 
 model DailyCompletion {
@@ -238,16 +415,17 @@ model TimerSession {
   id              String    @id @default(cuid())
   workspaceId     String
   subjectId       String?
+  roomId          String?   // Links personal Focus Center timer to active Study Room
   clientId        String
   tabId           String?
-  mode            String    @default("pomodoro") // stopwatch | countdown | pomodoro
-  phase           String    @default("focus")    // focus | break
+  mode            String    @default("pomodoro")
+  phase           String    @default("focus")
   round           Int       @default(1)
   totalRounds     Int       @default(3)
-  status          String    @default("active")   // active | paused | finished | discarded
+  status          String    @default("active")
   targetSec       Int       @default(3000)
-  accumulatedSec  Int       @default(0)          // accumulated seconds before current running segment
-  loggedOffsetSec Int       @default(0)          // total elapsed seconds already accounted for by laps
+  accumulatedSec  Int       @default(0)
+  loggedOffsetSec Int       @default(0)
   startedAt       DateTime  @default(now())
   lastResumedAt   DateTime?
   lastHeartbeatAt DateTime  @default(now())
@@ -258,10 +436,12 @@ model TimerSession {
 
   workspace StudentWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   subject   Subject?         @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+  room      StudyRoom?       @relation(fields: [roomId], references: [id], onDelete: SetNull)
   laps      TimerLap[]
 
   @@unique([workspaceId, clientId])
   @@index([workspaceId, status])
+  @@index([roomId, status])
 }
 
 model TimerLap {
@@ -270,13 +450,13 @@ model TimerLap {
   timerSessionId  String
   workspaceId     String
   lapNumber       Int
-  phase           String   @default("focus") // focus | break
+  phase           String   @default("focus")
   durationSec     Int
   durationMin     Int
   startedAt       DateTime
   endedAt         DateTime
   localDate       String
-  status          String   @default("pending") // pending | saved | discarded
+  status          String   @default("pending")
   subjectId       String?
   chapterId       String?
   activity        String   @default("Focus Block")
@@ -350,7 +530,7 @@ model Mistake {
   chapterId   String?
   clientId    String?
   localDate   String
-  tag         String    @default("Conceptual") // Conceptual | Silly Mistake | Time Pressure | Unattempted
+  tag         String    @default("Conceptual")
   prompt      String
   resolution  String    @default("")
   reviewed    Boolean   @default(false)
@@ -368,14 +548,19 @@ model Mistake {
 }
 
 model Habit {
-  id          String   @id @default(cuid())
-  workspaceId String
-  name        String
-  target      Int      @default(1)
-  unit        String   @default("session")
-  archived    Boolean  @default(false)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id             String   @id @default(cuid())
+  workspaceId    String
+  name           String
+  icon           String   @default("target")
+  color          String   @default("#1f4db8")
+  frequency      String   @default("daily") // daily | weekly
+  target         Int      @default(1)
+  unit           String   @default("session")
+  reminderTime   String?
+  isSharedPublic Boolean  @default(false)
+  archived       Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 
   workspace StudentWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   logs      HabitLog[]
@@ -403,7 +588,7 @@ model Milestone {
   id          String    @id @default(cuid())
   workspaceId String
   name        String
-  targetDate  String    // YYYY-MM-DD
+  targetDate  String
   phaseOrder  Int       @default(0)
   completed   Boolean   @default(false)
   completedAt DateTime?
@@ -433,11 +618,24 @@ model XpLedger {
   @@index([workspaceId, createdAt])
 }
 
+model XpStoreItem {
+  id          String   @id @default(cuid())
+  slug        String   @unique
+  name        String
+  description String
+  category    String   // freeze | holiday | theme | avatar_frame | sticker_pack | badge | room_decor
+  costXp      Int
+  metaJson    Json     @default("{}")
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+}
+
 model XpStoreTransaction {
   id             String   @id @default(cuid())
   workspaceId    String
   idempotencyKey String   @unique
-  itemType       String   // freeze | holiday
+  itemType       String
+  itemSlug       String?
   costXp         Int
   quantity       Int      @default(1)
   targetDate     String?
@@ -451,10 +649,10 @@ model XpStoreTransaction {
 model StreakFreeze {
   id          String    @id @default(cuid())
   workspaceId String
-  kind        String    // freeze | holiday
-  status      String    @default("available") // available | used
+  kind        String
+  status      String    @default("available")
   targetDate  String?
-  weekKey     String?   // ISO week e.g. 2026-W52
+  weekKey     String?
   usedAt      DateTime?
   createdAt   DateTime  @default(now())
 
@@ -462,4 +660,351 @@ model StreakFreeze {
 
   @@index([workspaceId, kind, status])
   @@index([workspaceId, weekKey])
+}
+
+// ============================================================
+// FRIENDS, PRIVACY & BLOCKING
+// ============================================================
+
+model FriendRequest {
+  id         String    @id @default(cuid())
+  senderId   String
+  receiverId String
+  status     String    @default("pending") // pending | accepted | rejected | canceled
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  sender   User @relation("FriendReqSender", fields: [senderId], references: [id], onDelete: Cascade)
+  receiver User @relation("FriendReqReceiver", fields: [receiverId], references: [id], onDelete: Cascade)
+
+  @@unique([senderId, receiverId])
+  @@index([receiverId, status])
+}
+
+model Friendship {
+  id        String   @id @default(cuid())
+  userAId   String   // Lexicographically smaller userId to prevent duplicate pairs
+  userBId   String
+  createdAt DateTime @default(now())
+
+  userA User @relation("FriendshipA", fields: [userAId], references: [id], onDelete: Cascade)
+  userB User @relation("FriendshipB", fields: [userBId], references: [id], onDelete: Cascade)
+
+  @@unique([userAId, userBId])
+  @@index([userAId])
+  @@index([userBId])
+}
+
+model BlockedUser {
+  id        String   @id @default(cuid())
+  blockerId String
+  blockedId String
+  createdAt DateTime @default(now())
+
+  blocker User @relation("Blocker", fields: [blockerId], references: [id], onDelete: Cascade)
+  blocked User @relation("Blocked", fields: [blockedId], references: [id], onDelete: Cascade)
+
+  @@unique([blockerId, blockedId])
+  @@index([blockerId])
+  @@index([blockedId])
+}
+
+// ============================================================
+// MULTIPLAYER STUDY ROOMS & LIVE TIMERS
+// ============================================================
+
+model StudyRoom {
+  id              String   @id @default(cuid())
+  slug            String   @unique
+  ownerId         String
+  name            String
+  description     String   @default("")
+  icon            String   @default("users")
+  visibility      String   @default("private") // public | private
+  inviteOnly      Boolean  @default(false)
+  passwordHash    String?
+  maxParticipants Int      @default(12)
+  durationMin     Int?
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  owner         User             @relation("RoomOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  members       RoomMember[]
+  invitations   RoomInvitation[]
+  messages      Message[]
+  timerSessions TimerSession[]
+
+  @@index([visibility, isActive])
+  @@index([ownerId])
+}
+
+model RoomMember {
+  id             String    @id @default(cuid())
+  roomId         String
+  userId         String
+  role           String    @default("member") // owner | moderator | member
+  timerStatus    String    @default("idle")   // idle | studying | paused | break
+  currentSubject String    @default("")
+  currentChapter String    @default("")
+  currentActivity String   @default("")
+  timerStartedAt DateTime?
+  accumulatedSec Int       @default(0)
+  targetSec      Int       @default(0)
+  lastReadAt     DateTime  @default(now())
+  joinedAt       DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  room StudyRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([roomId, userId])
+  @@index([userId])
+}
+
+model RoomInvitation {
+  id        String   @id @default(cuid())
+  roomId    String
+  inviterId String
+  inviteeId String
+  status    String   @default("pending") // pending | accepted | rejected
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  room    StudyRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  inviter User      @relation("RoomInviter", fields: [inviterId], references: [id], onDelete: Cascade)
+  invitee User      @relation("RoomInvitee", fields: [inviteeId], references: [id], onDelete: Cascade)
+
+  @@unique([roomId, inviteeId])
+  @@index([inviteeId, status])
+}
+
+// ============================================================
+// MESSAGING, STICKERS & REACTIONS
+// ============================================================
+
+model Conversation {
+  id        String   @id @default(cuid())
+  type      String   @default("direct") // direct | group
+  name      String   @default("")
+  icon      String   @default("message")
+  ownerId   String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  owner    User?                @relation("ConvOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  members  ConversationMember[]
+  messages Message[]
+
+  @@index([type])
+}
+
+model ConversationMember {
+  id             String   @id @default(cuid())
+  conversationId String
+  userId         String
+  role           String   @default("member") // owner | moderator | member
+  lastReadAt     DateTime @default(now())
+  joinedAt       DateTime @default(now())
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, userId])
+  @@index([userId])
+}
+
+model StickerPack {
+  id          String    @id @default(cuid())
+  slug        String    @unique
+  name        String
+  description String    @default("")
+  isAnimated  Boolean   @default(false)
+  active      Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+
+  stickers Sticker[]
+}
+
+model Sticker {
+  id         String   @id @default(cuid())
+  packId     String
+  slug       String   @unique
+  label      String
+  tags       Json     @default("[]")
+  svgContent String?  // Original transparent vector asset
+  assetUrl   String?
+  isAnimated Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  pack      StickerPack           @relation(fields: [packId], references: [id], onDelete: Cascade)
+  messages  Message[]
+  favorites UserFavoriteSticker[]
+  recents   UserRecentSticker[]
+
+  @@index([packId])
+}
+
+model UserFavoriteSticker {
+  id        String   @id @default(cuid())
+  userId    String
+  stickerId String
+  createdAt DateTime @default(now())
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sticker Sticker @relation(fields: [stickerId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, stickerId])
+}
+
+model UserRecentSticker {
+  id        String   @id @default(cuid())
+  userId    String
+  stickerId String
+  usedAt    DateTime @default(now())
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sticker Sticker @relation(fields: [stickerId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, stickerId])
+  @@index([userId, usedAt])
+}
+
+model Message {
+  id             String    @id @default(cuid())
+  roomId         String?
+  conversationId String?
+  senderId       String
+  body           String    @default("")
+  stickerId      String?
+  replyToId      String?
+  pinned         Boolean   @default(false)
+  editedAt       DateTime?
+  deletedAt      DateTime?
+  createdAt      DateTime  @default(now())
+
+  room         StudyRoom?        @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  conversation Conversation?     @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender       User              @relation("MessageSender", fields: [senderId], references: [id], onDelete: Cascade)
+  sticker      Sticker?          @relation(fields: [stickerId], references: [id], onDelete: SetNull)
+  replyTo      Message?          @relation("MessageReplies", fields: [replyToId], references: [id], onDelete: SetNull)
+  replies      Message[]         @relation("MessageReplies")
+  reactions    MessageReaction[]
+
+  @@index([roomId, createdAt])
+  @@index([conversationId, createdAt])
+}
+
+model MessageReaction {
+  id        String   @id @default(cuid())
+  messageId String
+  userId    String
+  emoji     String
+  createdAt DateTime @default(now())
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId, emoji])
+  @@index([messageId])
+}
+
+// ============================================================
+// NOTIFICATIONS, EVENTS, BADGES & ADMIN AUDIT
+// ============================================================
+
+model Notification {
+  id          String    @id @default(cuid())
+  userId      String
+  type        String    // friend_request | friend_accepted | room_invite | group_invite | message | event | reward | achievement | announcement
+  title       String
+  body        String    @default("")
+  payloadJson Json      @default("{}")
+  readAt      DateTime?
+  createdAt   DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt])
+  @@index([userId, createdAt])
+}
+
+model Badge {
+  id          String   @id @default(cuid())
+  slug        String   @unique
+  name        String
+  description String
+  icon        String   @default("award")
+  color       String   @default("#1f4db8")
+  createdAt   DateTime @default(now())
+
+  owners UserBadge[]
+  events Event[]
+}
+
+model UserBadge {
+  id         String   @id @default(cuid())
+  userId     String
+  badgeId    String
+  unlockedAt DateTime @default(now())
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  badge Badge @relation(fields: [badgeId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, badgeId])
+}
+
+model Event {
+  id           String   @id @default(cuid())
+  slug         String   @unique
+  name         String
+  description  String
+  bannerColor  String   @default("#1f4db8")
+  startAt      DateTime
+  endAt        DateTime
+  eligibility  String   @default("all")
+  metric       String   @default("study_minutes") // study_minutes | streak_days | sessions_count | chapters_completed
+  targetValue  Int      @default(480)
+  rewardXp     Int      @default(500)
+  badgeId      String?
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  badge          Badge?               @relation(fields: [badgeId], references: [id], onDelete: SetNull)
+  participations EventParticipation[]
+
+  @@index([active, startAt, endAt])
+}
+
+model EventParticipation {
+  id              String    @id @default(cuid())
+  eventId         String
+  userId          String
+  progressValue   Int       @default(0)
+  completedAt     DateTime?
+  rewardClaimedAt DateTime?
+  joinedAt        DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, userId])
+  @@index([userId])
+}
+
+model AdminAuditLog {
+  id          String   @id @default(cuid())
+  adminId     String
+  action      String
+  targetType  String
+  targetId    String?
+  detailsJson Json     @default("{}")
+  createdAt   DateTime @default(now())
+
+  admin User @relation(fields: [adminId], references: [id], onDelete: Cascade)
+
+  @@index([adminId])
+  @@index([createdAt])
 }

@@ -1,0 +1,334 @@
+// StudyOS v4 Routes: Study Rooms, Direct/Group Messages, Stickers, Themes, Events, Rankings Pref & Admin Dashboard
+const express = require('express');
+const { getPrisma } = require('../db/prisma');
+const { THEME_PRESETS } = require('../utils/themes');
+const { requireAuth } = require('../middleware/auth');
+const { requireAdmin } = require('../middleware/requireAdmin');
+const { asyncHandler } = require('../middleware/validate');
+const { forbidden, notFound, badRequest } = require('../utils/errors');
+const roomService = require('../services/roomService');
+const msgService = require('../services/messagingService');
+const { computeEventProgress, claimEventReward, logAdminAction } = require('../services/eventsService');
+
+const router = express.Router();
+
+// ============================================================
+// THEMES (Public catalog + User custom Theme Studio)
+// ============================================================
+router.get('/themes/presets', (_req, res) => {
+  res.json({ presets: THEME_PRESETS });
+});
+
+router.get('/themes/me', requireAuth, asyncHandler(async (req, res) => {
+  const prisma = getPrisma();
+  const [active, custom] = await Promise.all([
+    prisma.userTheme.findUnique({ where: { userId: req.user.id }, include: { theme: true } }),
+    prisma.theme.findMany({ where: { ownerId: req.user.id }, orderBy: { updatedAt: 'desc' } })
+  ]);
+  res.json({ activeTheme: active?.theme || null, customThemes: custom });
+}));
+
+router.post('/themes/custom', requireAuth, asyncHandler(async (req, res) => {
+  const b = req.body || {};
+  const theme = await getPrisma().theme.create({
+    data: {
+      ownerId: req.user.id,
+      name: String(b.name || 'Custom Theme').trim().slice(0, 60),
+      category: 'custom',
+      appearance: b.appearance === 'light' ? 'light' : 'dark',
+      primaryColor: String(b.primaryColor || '#1f4db8'),
+      secondaryColor: String(b.secondaryColor || '#0f766e'),
+      bgColor: String(b.bgColor || '#0f1216'),
+      surfaceColor: String(b.surfaceColor || '#161b22'),
+      sidebarColor: String(b.sidebarColor || '#12161c'),
+      gradientCss: String(b.gradientCss || ''),
+      cardOpacity: Math.min(1, Math.max(0.4, Number(b.cardOpacity) || 0.95)),
+      glassBlurPx: Math.min(32, Math.max(0, Math.round(Number(b.glassBlurPx) || 0))),
+      borderRadiusPx: Math.min(28, Math.max(0, Math.round(Number(b.borderRadiusPx) || 14))),
+      accentGlow: Math.min(0.6, Math.max(0, Number(b.accentGlow) || 0)),
+      bgImageUrl: String(b.bgImageUrl || '').slice(0, 500),
+      animationIntensity: ['none', 'subtle', 'normal'].includes(b.animationIntensity) ? b.animationIntensity : 'subtle',
+      isSystem: false
+    }
+  });
+  res.status(201).json({ theme });
+}));
+
+router.put('/themes/active', requireAuth, asyncHandler(async (req, res) => {
+  const prisma = getPrisma();
+  const { themeId, slug } = req.body || {};
+  const theme = themeId
+    ? await prisma.theme.findUnique({ where: { id: themeId } })
+    : await prisma.theme.findUnique({ where: { slug } });
+  if (!theme) throw notFound('Theme not found.');
+  if (!theme.isSystem && theme.ownerId !== req.user.id) throw forbidden('Cannot apply another user\'s private theme.');
+  const userTheme = await prisma.userTheme.upsert({
+    where: { userId: req.user.id },
+    update: { themeId: theme.id },
+    create: { userId: req.user.id, themeId: theme.id }
+  });
+  res.json({ activeTheme: theme, userTheme });
+}));
+
+router.delete('/themes/custom/:id', requireAuth, asyncHandler(async (req, res) => {
+  const prisma = getPrisma();
+  const t = await prisma.theme.findFirst({ where: { id: req.params.id, ownerId: req.user.id } });
+  if (!t) throw notFound('Custom theme not found.');
+  await prisma.theme.delete({ where: { id: t.id } });
+  res.json({ ok: true });
+}));
+
+// ============================================================
+// STUDY ROOMS
+// ============================================================
+router.get('/rooms', requireAuth, asyncHandler(async (req, res) => {
+  const prisma = getPrisma();
+  const rooms = await prisma.studyRoom.findMany({
+    where: {
+      isActive: true,
+      OR: [
+        { visibility: 'public' },
+        { ownerId: req.user.id },
+        { members: { some: { userId: req.user.id } } },
+        { invitations: { some: { inviteeId: req.user.id, status: 'pending' } } }
+      ]
+    },
+    include: {
+      members: {
+        include: { user: { select: { id: true, name: true, username: true, studyOsId: true, isOnline: true, profile: true } } }
+      }
+    },
+    orderBy: { updatedAt: 'desc' }
+  });
+  res.json({ rooms });
+}));
+
+router.post('/rooms', requireAuth, asyncHandler(async (req, res) => {
+  const room = await roomService.createRoom(getPrisma(), { ownerId: req.user.id, ...req.body });
+  res.status(201).json({ room });
+}));
+
+router.post('/rooms/:roomId/join', requireAuth, asyncHandler(async (req, res) => {
+  const member = await roomService.joinRoom(getPrisma(), { roomId: req.params.roomId, userId: req.user.id, password: req.body?.password });
+  res.json({ member });
+}));
+
+router.post('/rooms/:roomId/invite', requireAuth, asyncHandler(async (req, res) => {
+  const invite = await roomService.inviteToRoom(getPrisma(), { roomId: req.params.roomId, inviterId: req.user.id, inviteeId: req.body?.userId });
+  res.status(201).json({ invite });
+}));
+
+router.post('/rooms/:roomId/timer-sync', requireAuth, asyncHandler(async (req, res) => {
+  const member = await roomService.syncRoomMemberTimer(getPrisma(), { userId: req.user.id, roomId: req.params.roomId, ...req.body });
+  res.json({ member });
+}));
+
+router.patch('/rooms/:roomId/members/:userId/role', requireAuth, asyncHandler(async (req, res) => {
+  const member = await roomService.updateMemberRole(getPrisma(), { roomId: req.params.roomId, actorId: req.user.id, targetUserId: req.params.userId, role: req.body?.role });
+  res.json({ member });
+}));
+
+router.delete('/rooms/:roomId/members/:userId', requireAuth, asyncHandler(async (req, res) => {
+  res.json(await roomService.removeRoomMember(getPrisma(), { roomId: req.params.roomId, actorId: req.user.id, targetUserId: req.params.userId }));
+}));
+
+router.delete('/rooms/:roomId', requireAuth, asyncHandler(async (req, res) => {
+  res.json(await roomService.deleteRoom(getPrisma(), { roomId: req.params.roomId, actorId: req.user.id }));
+}));
+
+router.get('/rooms/:roomId/messages', requireAuth, asyncHandler(async (req, res) => {
+  const prisma = getPrisma();
+  await msgService.assertRoomAccess(prisma, req.params.roomId, req.user.id);
+  const take = Math.min(100, Math.max(10, Number(req.query.limit) || 50));
+  const messages = await prisma.message.findMany({
+    where: { roomId: req.params.roomId, deletedAt: null },
+    include: { sender: { select: { id: true, name: true, username: true, studyOsId: true, profile: true } }, sticker: true, reactions: true },
+    orderBy: { createdAt: 'desc' },
+    take
+  });
+  res.json({ messages: messages.reverse() });
+}));
+
+// ============================================================
+// DIRECT & GROUP MESSAGES + STICKERS
+// ============================================================
+router.get('/conversations', requireAuth, asyncHandler(async (req, res) => {
+  const conversations = await getPrisma().conversation.findMany({
+    where: { members: { some: { userId: req.user.id } } },
+    include: {
+      members: { include: { user: { select: { id: true, name: true, username: true, studyOsId: true, isOnline: true, profile: true } } } },
+      messages: { orderBy: { createdAt: 'desc' }, take: 1 }
+    },
+    orderBy: { updatedAt: 'desc' }
+  });
+  res.json({ conversations });
+}));
+
+router.post('/conversations/direct', requireAuth, asyncHandler(async (req, res) => {
+  const conversation = await msgService.getOrCreateDirectConversation(getPrisma(), req.user.id, req.body?.userId);
+  res.json({ conversation });
+}));
+
+router.post('/conversations/group', requireAuth, asyncHandler(async (req, res) => {
+  const conversation = await msgService.createGroupConversation(getPrisma(), { ownerId: req.user.id, ...req.body });
+  res.status(201).json({ conversation });
+}));
+
+router.get('/conversations/:conversationId/messages', requireAuth, asyncHandler(async (req, res) => {
+  const prisma = getPrisma();
+  await msgService.assertConversationAccess(prisma, req.params.conversationId, req.user.id);
+  const messages = await prisma.message.findMany({
+    where: { conversationId: req.params.conversationId, deletedAt: null },
+    include: { sender: { select: { id: true, name: true, username: true, studyOsId: true, profile: true } }, sticker: true, reactions: true },
+    orderBy: { createdAt: 'desc' },
+    take: 60
+  });
+  res.json({ messages: messages.reverse() });
+}));
+
+router.post('/messages', requireAuth, asyncHandler(async (req, res) => {
+  const message = await msgService.sendMessage(getPrisma(), { senderId: req.user.id, ...req.body });
+  res.status(201).json({ message });
+}));
+
+router.patch('/messages/:messageId', requireAuth, asyncHandler(async (req, res) => {
+  const message = await msgService.editMessage(getPrisma(), { messageId: req.params.messageId, userId: req.user.id, body: req.body?.body });
+  res.json({ message });
+}));
+
+router.delete('/messages/:messageId', requireAuth, asyncHandler(async (req, res) => {
+  res.json({ message: await msgService.deleteMessage(getPrisma(), { messageId: req.params.messageId, userId: req.user.id }) });
+}));
+
+router.post('/messages/:messageId/pin', requireAuth, asyncHandler(async (req, res) => {
+  res.json({ message: await msgService.pinMessage(getPrisma(), { messageId: req.params.messageId, userId: req.user.id, pinned: req.body?.pinned }) });
+}));
+
+router.post('/messages/:messageId/reactions', requireAuth, asyncHandler(async (req, res) => {
+  res.json(await msgService.toggleReaction(getPrisma(), { messageId: req.params.messageId, userId: req.user.id, emoji: req.body?.emoji }));
+}));
+
+router.get('/stickers/packs', requireAuth, asyncHandler(async (req, res) => {
+  const prisma = getPrisma();
+  const [packs, favorites, recents] = await Promise.all([
+    prisma.stickerPack.findMany({ where: { active: true }, include: { stickers: true } }),
+    prisma.userFavoriteSticker.findMany({ where: { userId: req.user.id }, include: { sticker: true } }),
+    prisma.userRecentSticker.findMany({ where: { userId: req.user.id }, orderBy: { usedAt: 'desc' }, take: 12, include: { sticker: true } })
+  ]);
+  res.json({ packs, favorites: favorites.map(f => f.sticker), recents: recents.map(r => r.sticker) });
+}));
+
+router.post('/stickers/:stickerId/favorite', requireAuth, asyncHandler(async (req, res) => {
+  const prisma = getPrisma();
+  const existing = await prisma.userFavoriteSticker.findUnique({ where: { userId_stickerId: { userId: req.user.id, stickerId: req.params.stickerId } } });
+  if (existing) {
+    await prisma.userFavoriteSticker.delete({ where: { id: existing.id } });
+    return res.json({ favorited: false });
+  }
+  await prisma.userFavoriteSticker.create({ data: { userId: req.user.id, stickerId: req.params.stickerId } });
+  res.json({ favorited: true });
+}));
+
+// ============================================================
+// EVENTS & REWARDS + FUTURE RANKING PREFERENCES
+// ============================================================
+router.get('/events', requireAuth, asyncHandler(async (req, res) => {
+  const prisma = getPrisma();
+  const events = await prisma.event.findMany({ where: { active: true }, include: { badge: true }, orderBy: { startAt: 'desc' } });
+  const enriched = [];
+  for (const ev of events) {
+    const progress = await computeEventProgress(prisma, ev, req.user.id, req.user.timezone);
+    const part = await prisma.eventParticipation.findUnique({ where: { eventId_userId: { eventId: ev.id, userId: req.user.id } } });
+    enriched.push({
+      ...ev,
+      progressValue: progress,
+      progressPct: Math.min(100, Math.round((progress / Math.max(1, ev.targetValue)) * 100)),
+      completed: progress >= ev.targetValue,
+      rewardClaimed: Boolean(part?.rewardClaimedAt)
+    });
+  }
+  res.json({ events: enriched });
+}));
+
+router.post('/events/:eventId/claim', requireAuth, asyncHandler(async (req, res) => {
+  res.json(await claimEventReward(getPrisma(), { eventId: req.params.eventId, userId: req.user.id, timezone: req.user.timezone }));
+}));
+
+router.get('/rankings/preferences', requireAuth, asyncHandler(async (req, res) => {
+  const pref = await getPrisma().rankingPreference.findUnique({ where: { userId: req.user.id } });
+  res.json({ preferences: pref || { optInGlobal: false, optInFriend: true, optInExam: false } });
+}));
+
+router.put('/rankings/preferences', requireAuth, asyncHandler(async (req, res) => {
+  const b = req.body || {};
+  const pref = await getPrisma().rankingPreference.upsert({
+    where: { userId: req.user.id },
+    update: { optInGlobal: Boolean(b.optInGlobal), optInFriend: Boolean(b.optInFriend), optInExam: Boolean(b.optInExam) },
+    create: { userId: req.user.id, optInGlobal: Boolean(b.optInGlobal), optInFriend: Boolean(b.optInFriend), optInExam: Boolean(b.optInExam) }
+  });
+  res.json({ preferences: pref });
+}));
+
+// ============================================================
+// ADMIN DASHBOARD (Strict RBAC + Audit Logs)
+// ============================================================
+router.get('/admin/stats', requireAuth, requireAdmin, asyncHandler(async (_req, res) => {
+  const prisma = getPrisma();
+  const [totalUsers, activeUsers, totalSessions, totalRooms, totalEvents, recentAudit] = await Promise.all([
+    prisma.user.count(),
+    prisma.user.count({ where: { isOnline: true } }),
+    prisma.studySession.count(),
+    prisma.studyRoom.count({ where: { isActive: true } }),
+    prisma.event.count({ where: { active: true } }),
+    prisma.adminAuditLog.findMany({ orderBy: { createdAt: 'desc' }, take: 30, include: { admin: { select: { name: true, email: true } } } })
+  ]);
+  res.json({ stats: { totalUsers, activeUsers, totalSessions, totalRooms, totalEvents }, auditLogs: recentAudit });
+}));
+
+router.get('/admin/users', requireAuth, requireAdmin, asyncHandler(async (_req, res) => {
+  const users = await getPrisma().user.findMany({
+    select: { id: true, name: true, email: true, username: true, studyOsId: true, role: true, isOnline: true, createdAt: true },
+    orderBy: { createdAt: 'desc' },
+    take: 100
+  });
+  res.json({ users });
+}));
+
+router.post('/admin/events', requireAuth, requireAdmin, asyncHandler(async (req, res) => {
+  const prisma = getPrisma();
+  const b = req.body || {};
+  if (!b.name || !b.targetValue) throw badRequest('Event name and targetValue are required.');
+  const slug = String(b.slug || b.name).toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 48) + '-' + Date.now().toString(36).slice(-4);
+  const event = await prisma.event.create({
+    data: {
+      slug,
+      name: String(b.name).trim(),
+      description: String(b.description || ''),
+      bannerColor: String(b.bannerColor || '#1f4db8'),
+      startAt: b.startAt ? new Date(b.startAt) : new Date(),
+      endAt: b.endAt ? new Date(b.endAt) : new Date(Date.now() + 30 * 86400000),
+      metric: b.metric || 'study_minutes',
+      targetValue: Math.max(1, Number(b.targetValue)),
+      rewardXp: Math.max(0, Number(b.rewardXp) || 250),
+      active: true
+    }
+  });
+  await logAdminAction(prisma, { adminId: req.user.id, action: 'CREATE_EVENT', targetType: 'Event', targetId: event.id, details: { name: event.name } });
+  res.status(201).json({ event });
+}));
+
+router.post('/admin/announcements', requireAuth, requireAdmin, asyncHandler(async (req, res) => {
+  const prisma = getPrisma();
+  const { title, body } = req.body || {};
+  if (!title) throw badRequest('Announcement title required.');
+  const users = await prisma.user.findMany({ select: { id: true } });
+  for (const u of users) {
+    await prisma.notification.create({
+      data: { userId: u.id, type: 'announcement', title: String(title).trim(), body: String(body || '') }
+    });
+  }
+  await logAdminAction(prisma, { adminId: req.user.id, action: 'BROADCAST_ANNOUNCEMENT', targetType: 'Notification', details: { title, recipients: users.length } });
+  res.status(201).json({ sent: users.length });
+}));
+
+module.exports = router;
