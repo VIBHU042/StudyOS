@@ -9,9 +9,28 @@ const { badRequest } = require('../utils/errors');
 
 const router = express.Router();
 
-router.get('/tracks', (_req, res) => {
+router.get('/tracks', asyncHandler(async (_req, res) => {
+  try {
+    const dbTracks = await getPrisma().examTrack.findMany({ orderBy: { createdAt: 'asc' } });
+    if (Array.isArray(dbTracks) && dbTracks.length > 0) {
+      return res.json({
+        tracks: dbTracks.map(t => ({
+          id: t.id,
+          name: t.name,
+          shortName: t.shortName,
+          description: t.description || '',
+          markCorrect: t.markCorrect,
+          markIncorrect: t.markIncorrect,
+          defaultDailyHours: t.defaultDailyHours,
+          subjects: Array.isArray(t.subjectsJson) ? t.subjectsJson : [],
+          milestones: Array.isArray(t.milestonesJson) ? t.milestonesJson : [],
+          habits: Array.isArray(t.habitsJson) ? t.habitsJson : []
+        }))
+      });
+    }
+  } catch (_) {}
   res.json({ tracks: EXAM_TRACKS });
-});
+}));
 
 router.use('/workspaces', requireAuth);
 

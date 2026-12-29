@@ -928,8 +928,11 @@
       return;
     }
     if (act === 'delete-habit') {
+      const h = state.data.habits.find(x => x.id === target.dataset.id);
+      if (!h) return;
+      if (!confirm(`Delete habit "${h.name}"? Your study history and XP will NOT be deleted.`)) return;
       state.data.habits = state.data.habits.filter(x => x.id !== target.dataset.id);
-      persist(); render(); toast('Habit removed'); return;
+      persist(); render(); toast(`Habit "${h.name}" removed`); return;
     }
     if (act === 'buy-freeze') {
       const bal = S.xpBalance(state.data).balance;

@@ -119,33 +119,135 @@
           if (params.has('auth') || params.has('onboarding')) {
             history.replaceState({}, '', window.location.pathname);
           }
+          clearAuthGate();
           openOnboardingModal();
         } else if (params.has('auth')) {
           history.replaceState({}, '', window.location.pathname);
+          clearAuthGate();
+        } else {
+          clearAuthGate();
         }
       } catch (_) {
         currentUser = null;
         activeWorkspaceId = null;
         if (window.StudyRealtime) window.StudyRealtime.disconnect();
+        renderAuthGateScreen('login');
       }
     } catch (_) {
       backendOnline = false;
       currentUser = null;
       activeWorkspaceId = null;
+      clearAuthGate();
     }
     emitAuth();
+  }
+
+  function clearAuthGate() {
+    document.body.classList.remove('auth-locked');
+    const gate = document.getElementById('auth-gate-root');
+    if (gate) gate.innerHTML = '';
+  }
+
+  function renderAuthGateScreen(tab = 'login') {
+    const gate = document.getElementById('auth-gate-root');
+    if (!gate) return;
+    document.body.classList.add('auth-locked');
+    const googleHtml = googleConfigured
+      ? `<a class="btn" href="/api/auth/google" style="width:100%;justify-content:center;gap:8px;margin-bottom:12px;text-decoration:none">
+           <svg width="16" height="16" viewBox="0 0 24 24"><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.4H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.6v3h3.9c2.3-2.1 3.5-5.2 3.5-8.7z"/><path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-2.9l-3.9-3c-1.1.7-2.5 1.2-4.1 1.2-3.2 0-5.8-2.1-6.8-5H1.2v3.1C3.2 21.3 7.3 24 12 24z"/><path fill="#FBBC05" d="M5.2 14.3c-.2-.7-.4-1.5-.4-2.3s.1-1.6.4-2.3V6.6H1.2C.4 8.2 0 10.1 0 12s.4 3.8 1.2 5.4l4-3.1z"/><path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4C17.9 1.2 15.2 0 12 0 7.3 0 3.2 2.7 1.2 6.6l4 3.1c1-2.9 3.6-4.9 6.8-4.9z"/></svg>
+           <span>Continue with Google</span>
+         </a>
+         <div style="text-align:center;font-size:11.5px;color:var(--text-muted);margin-bottom:12px">or continue with email</div>`
+      : '';
+
+    gate.innerHTML = `
+      <div class="auth-gate-screen">
+        <div class="auth-gate-card">
+          <div class="auth-gate-brand">
+            <div class="brand-mark" style="width:38px;height:38px;font-size:16px">S</div>
+            <div>
+              <h1>StudyOS</h1>
+              <p>Sign in to access your private workspace &amp; study rooms</p>
+            </div>
+          </div>
+          <div class="tabs" style="margin-bottom:14px">
+            <button type="button" class="tab-btn ${tab === 'login' ? 'active' : ''}" data-bridge-gate-tab="login">Sign in</button>
+            <button type="button" class="tab-btn ${tab === 'register' ? 'active' : ''}" data-bridge-gate-tab="register">Register</button>
+            <button type="button" class="tab-btn ${tab === 'forgot' ? 'active' : ''}" data-bridge-gate-tab="forgot">Reset</button>
+          </div>
+          ${tab !== 'forgot' ? googleHtml : ''}
+          <div id="auth-gate-msg" style="font-size:12.5px;color:var(--bad);margin-bottom:10px;min-height:16px"></div>
+          ${tab === 'forgot' ? `
+            <form id="auth-gate-form" class="stack" style="gap:12px" data-mode="forgot">
+              <div class="field"><label>Account email</label><input class="input" type="email" name="email" autocomplete="email" required></div>
+              <button class="btn btn-primary" type="submit" style="width:100%;justify-content:center">Generate Reset Token</button>
+            </form>
+          ` : `
+            <form id="auth-gate-form" class="stack" style="gap:12px" data-mode="${tab}">
+              ${tab === 'register' ? `<div class="field"><label>Full name</label><input class="input" name="name" autocomplete="name" required></div>` : ''}
+              <div class="field"><label>Email</label><input class="input" type="email" name="email" autocomplete="email" required></div>
+              <div class="field"><label>Password</label><input class="input" type="password" name="password" minlength="8" autocomplete="${tab === 'register' ? 'new-password' : 'current-password'}" required></div>
+              <button class="btn btn-primary" type="submit" style="width:100%;justify-content:center">${tab === 'register' ? 'Create Account' : 'Sign in'}</button>
+            </form>
+          `}
+        </div>
+      </div>`;
+
+    gate.querySelectorAll('[data-bridge-gate-tab]').forEach(btn => {
+      btn.addEventListener('click', () => renderAuthGateScreen(btn.dataset.bridgeGateTab));
+    });
+
+    gate.querySelector('#auth-gate-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const mode = e.target.dataset.mode;
+      const msg = document.getElementById('auth-gate-msg');
+      msg.textContent = '';
+      try {
+        if (mode === 'login') {
+          const r = await api.login({ email: fd.get('email'), password: fd.get('password') });
+          currentUser = r.user;
+          toast(`Welcome back, ${currentUser.name}`);
+          await detectBackend();
+        } else if (mode === 'register') {
+          const r = await api.register({ name: fd.get('name'), email: fd.get('email'), password: fd.get('password') });
+          currentUser = r.user;
+          activeWorkspaceId = r.defaultWorkspaceId;
+          await detectBackend();
+        } else {
+          const r = await api.forgotPassword(fd.get('email'));
+          msg.style.color = 'var(--ok)';
+          msg.textContent = r.debugResetToken ? `Reset token (dev): ${r.debugResetToken}` : r.message;
+        }
+      } catch (err) {
+        msg.style.color = 'var(--bad)';
+        msg.textContent = err.message;
+      }
+    });
   }
 
   async function openOnboardingModal() {
     if (!currentUser) return;
     let tracks = [];
+    let trackErr = '';
     try {
       const r = await api.tracks();
-      tracks = r.tracks || [];
-    } catch (_) {}
-    if (!tracks.length && window.StudyTracks) {
-      tracks = window.StudyTracks.TRACKS || [];
+      tracks = Array.isArray(r?.tracks) ? r.tracks : [];
+    } catch (err) {
+      trackErr = err.message || 'Failed to load exam tracks from server.';
     }
+    if (!tracks.length && window.StudyTracks && typeof window.StudyTracks.list === 'function') {
+      tracks = window.StudyTracks.list();
+    }
+
+    let existingSelected = new Set();
+    try {
+      const profRes = await api.getMyProfile();
+      const arr = profRes?.profile?.examTrackIds || [];
+      if (Array.isArray(arr)) existingSelected = new Set(arr);
+    } catch (_) {}
+    if (!existingSelected.size && tracks[0]) existingSelected.add(tracks[0].id);
+
     const presetList = window.StudyThemeStudio?.PRESETS || [];
     const suggestedUser = (currentUser.username || currentUser.name || 'student')
       .toLowerCase().replace(/[^a-z0-9_]/g, '_').replace(/_+/g, '_').slice(0, 20) || 'aspirant';
@@ -157,6 +259,7 @@
         <div class="notice info">
           <span>Your public StudyOS ID is <strong>${esc(currentUser.studyOsId || 'generated on save')}</strong>. Choose one or more exam tracks to build your own isolated syllabus.</span>
         </div>
+        ${trackErr ? `<div class="notice warn"><span>${esc(trackErr)} Showing available local tracks.</span></div>` : ''}
         <div id="bridge-onboard-err" style="font-size:12.5px;color:var(--bad)"></div>
         <div class="form-grid">
           <div class="field"><label>Display name</label><input class="input" name="displayName" value="${esc(currentUser.name || '')}" maxlength="60" required></div>
@@ -173,17 +276,19 @@
           <div class="field span-2"><label>Avatar URL (optional)</label><input class="input" name="avatarUrl" placeholder="https://..."></div>
         </div>
         <div class="field">
-          <label>Select target exam track(s) — multi-select allowed (e.g., JEE Paper 2 + NATA)</label>
-          <div class="row-wrap" style="gap:8px;margin-top:4px">
-            ${tracks.map((tr, i) => `
-              <label class="badge" style="cursor:pointer;padding:7px 11px;gap:6px;border:1px solid var(--border);background:var(--surface-subtle)">
-                <input type="checkbox" name="examTrackIds" value="${esc(tr.id)}" ${i === 0 ? 'checked' : ''}>
-                <span>${esc(tr.name || tr.shortName || tr.id)}</span>
-              </label>`).join('')}
-          </div>
+          <label>Select target exam track(s) — multi-select allowed (${tracks.length} available)</label>
+          ${tracks.length === 0
+            ? `<div class="notice warn"><span>No exam tracks found. Run <code>npm run seed</code> inside <code>backend/</code>.</span></div>`
+            : `<div class="row-wrap" style="gap:8px;margin-top:4px">
+                ${tracks.map(tr => `
+                  <label class="badge" style="cursor:pointer;padding:7px 11px;gap:6px;border:1px solid var(--border);background:var(--surface-subtle)">
+                    <input type="checkbox" name="examTrackIds" value="${esc(tr.id)}" ${existingSelected.has(tr.id) ? 'checked' : ''}>
+                    <span>${esc(tr.name || tr.shortName || tr.short || tr.id)}</span>
+                  </label>`).join('')}
+              </div>`}
         </div>
         <div class="row-wrap" style="justify-content:flex-end;gap:8px">
-          <button type="submit" class="btn btn-primary">Complete Setup</button>
+          <button type="submit" class="btn btn-primary" ${tracks.length === 0 ? 'disabled' : ''}>Complete Setup</button>
         </div>
       </form>`,
       '',
@@ -553,6 +658,7 @@ npm run dev</pre>`,
       if (accBtn) accBtn.textContent = 'Account';
       closeModal();
       toast('Signed out');
+      if (backendOnline) renderAuthGateScreen('login');
       emitAuth();
     }
     if (act === 'export-db' && activeWorkspaceId) {

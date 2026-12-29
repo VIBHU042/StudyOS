@@ -1822,10 +1822,82 @@ npm run dev</pre>
     loadRankings(el.dataset.scope, el.dataset.metric);
   });
 
+  async function mountOverviewPulse() {
+    if (!sess()?.isOnline() || !sess()?.getUser()) return;
+    const main = document.getElementById('main-content');
+    if (!main || document.getElementById('overview-live-pulse')) return;
+    const title = document.getElementById('topbar-title')?.textContent || '';
+    if (title !== 'Overview' || S.view !== null) return;
+
+    const host = document.createElement('section');
+    host.id = 'overview-live-pulse';
+    host.style.marginTop = '16px';
+    host.innerHTML = `<div class="pulse-grid">
+      <div class="card" style="padding:14px"><div style="font-size:12px;color:var(--text-muted)">Upcoming Events</div><strong style="font-size:15px">Loading…</strong></div>
+      <div class="card" style="padding:14px"><div style="font-size:12px;color:var(--text-muted)">Friends Activity</div><strong style="font-size:15px">Loading…</strong></div>
+      <div class="card" style="padding:14px"><div style="font-size:12px;color:var(--text-muted)">Active Study Rooms</div><strong style="font-size:15px">Loading…</strong></div>
+    </div>`;
+    main.appendChild(host);
+
+    try {
+      const [evRes, frRes, rmRes] = await Promise.all([
+        api.events().catch(() => ({ events: [], earnedBadges: [] })),
+        api.friends().catch(() => ({ friends: [] })),
+        api.rooms().catch(() => ({ rooms: [] }))
+      ]);
+      const events = evRes.events || [];
+      const badges = evRes.earnedBadges || [];
+      const friends = frRes.friends || [];
+      const onlineFriends = friends.filter(f => f.isOnline);
+      const rooms = rmRes.rooms || [];
+      const topEv = events[0];
+
+      host.innerHTML = `<div class="pulse-grid">
+        <div class="card" style="padding:14px">
+          <div class="between" style="margin-bottom:6px">
+            <span style="font-size:12px;font-weight:600;color:var(--text-muted)">Events &amp; Badges</span>
+            <button type="button" class="btn btn-ghost btn-sm" data-social="open" data-view="events">Open →</button>
+          </div>
+          ${topEv
+            ? `<div style="font-weight:600;font-size:13.5px">${esc(topEv.name)}</div>
+               <div style="font-size:12px;color:var(--text-secondary);margin:2px 0 6px">${esc(topEv.progressValue)} / ${esc(topEv.targetValue)} (${esc(topEv.progressPct)}%) · ${badges.length} badge${badges.length === 1 ? '' : 's'}</div>
+               <div style="height:6px;border-radius:4px;background:var(--surface-subtle);overflow:hidden"><div style="height:100%;width:${topEv.progressPct}%;background:var(--accent)"></div></div>`
+            : `<div style="font-size:12.5px;color:var(--text-muted)">No active events right now.</div>`}
+        </div>
+        <div class="card" style="padding:14px">
+          <div class="between" style="margin-bottom:6px">
+            <span style="font-size:12px;font-weight:600;color:var(--text-muted)">Friends Activity</span>
+            <button type="button" class="btn btn-ghost btn-sm" data-social="open" data-view="friends">Open →</button>
+          </div>
+          <div style="font-weight:600;font-size:13.5px">${onlineFriends.length} online · ${friends.length} total</div>
+          <div style="font-size:12px;color:var(--text-secondary);margin-top:4px">${onlineFriends.length ? onlineFriends.slice(0, 3).map(f => esc(f.profile?.displayName || f.name)).join(', ') : (friends.length ? 'No friends online right now.' : 'Add friends by StudyOS ID to study together.')}</div>
+        </div>
+        <div class="card" style="padding:14px">
+          <div class="between" style="margin-bottom:6px">
+            <span style="font-size:12px;font-weight:600;color:var(--text-muted)">Active Study Rooms</span>
+            <button type="button" class="btn btn-ghost btn-sm" data-social="open" data-view="rooms">Open →</button>
+          </div>
+          <div style="font-weight:600;font-size:13.5px">${rooms.length} room${rooms.length === 1 ? '' : 's'} available</div>
+          <div style="font-size:12px;color:var(--text-secondary);margin-top:4px">${rooms.length ? esc(rooms.slice(0, 2).map(r => r.name).join(' · ')) : 'Create a private room and invite friends.'}</div>
+        </div>
+      </div>`;
+    } catch (_) {
+      host.remove();
+    }
+  }
+
   window.addEventListener('studyos:auth', () => {
     bindSocketEvents();
     refreshNotifBadge();
     if (S.view) openSocialView(S.view);
+    else setTimeout(mountOverviewPulse, 120);
+  });
+
+  document.addEventListener('click', (e) => {
+    const goBtn = e.target.closest('[data-action="go"]');
+    if (goBtn && goBtn.dataset.view === 'overview') {
+      setTimeout(mountOverviewPulse, 120);
+    }
   });
 
   window.addEventListener('studyos:timer-changed', (e) => {
@@ -1841,5 +1913,5 @@ npm run dev</pre>
     if (S.view === 'room') renderRoomParticipants();
   });
 
-  window.StudySocialApp = { openView: openSocialView, openRoom, openFriendProfile, openNotifications };
+  window.StudySocialApp = { openView: openSocialView, openRoom, openFriendProfile, openNotifications, mountOverviewPulse };
 })();

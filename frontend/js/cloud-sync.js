@@ -304,20 +304,30 @@ window.StudyCloudSync = (function () {
       if (!nextMIds.has(old.id)) await api.deleteMistake(wid, old.id).catch(() => {});
     }
 
-    // 9. Habits & Logs
+    // 9. Habits & Logs (create / edit / soft-delete / log)
     const prevH = new Map((prev.habits || []).map(h => [h.id || h.name, h]));
+    const nextHIds = new Set((next.habits || []).map(h => h.id || h.name));
     for (const h of (next.habits || [])) {
       const key = h.id || h.name;
       const old = prevH.get(key);
       if (!old) {
         await api.createHabit(wid, { name: h.name, target: Math.max(1, Number(h.target) || 1), unit: h.unit || 'session' });
       } else if (h.id) {
+        if (old.name !== h.name || Number(old.target) !== Number(h.target) || old.unit !== h.unit) {
+          await api.updateHabit(wid, h.id, { name: h.name, target: Math.max(1, Number(h.target) || 1), unit: h.unit || 'session' });
+        }
         const logDates = new Set([...Object.keys(old.logs || {}), ...Object.keys(h.logs || {})]);
         for (const d of logDates) {
           if (Number(old.logs?.[d] || 0) !== Number(h.logs?.[d] || 0)) {
             await api.logHabit(wid, h.id, { localDate: d, value: Math.max(0, Number(h.logs?.[d]) || 0) });
           }
         }
+      }
+    }
+    for (const old of (prev.habits || [])) {
+      const key = old.id || old.name;
+      if (old.id && !nextHIds.has(key)) {
+        await api.deleteHabit(wid, old.id).catch(() => {});
       }
     }
 

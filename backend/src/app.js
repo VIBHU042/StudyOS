@@ -40,6 +40,17 @@ function createApp() {
     res.json({ status: 'ok', service: 'studyos-v4', realtime: 'socket.io', time: new Date().toISOString() });
   });
 
+  // CSRF defense-in-depth: reject cross-origin mutating requests in production
+  app.use('/api', (req, res, next) => {
+    if (env.isProd && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
+      const origin = req.headers.origin;
+      if (origin && origin !== env.appOrigin) {
+        return res.status(403).json({ error: { code: 'CSRF_FORBIDDEN', message: 'Cross-origin request blocked.' } });
+      }
+    }
+    next();
+  });
+
   // REST API (v3 preserved + v4 social platform)
   app.use('/api', apiLimiter);
   app.use('/api/auth', authRoutes);

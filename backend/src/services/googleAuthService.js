@@ -178,8 +178,10 @@ async function completeOnboarding(prisma, { userId, displayName, username, avata
       }
     }
 
-    // Check if user already has a starter workspace; otherwise merge subjects from ALL chosen tracks
+    // Configure primary workspace & merge subjects from ALL selected exam tracks (works for both Google & Email signups!)
     const existingWs = await tx.studentWorkspace.findFirst({ where: { userId } });
+    const trackLabel = tracks.map(id => getTrack(id).shortName).join(' + ');
+
     if (!existingWs) {
       const ws = await createWorkspaceFromTrack(tx, {
         userId,
@@ -190,7 +192,6 @@ async function completeOnboarding(prisma, { userId, displayName, username, avata
         timezone
       });
 
-      // Merge additional exam track subjects without duplicates (e.g., JEE Paper 2 + NATA)
       const seenSlugs = new Set(primaryTrack.subjects.map(s => s.slug));
       for (const extraId of tracks.slice(1)) {
         const extra = getTrack(extraId);
@@ -211,10 +212,42 @@ async function completeOnboarding(prisma, { userId, displayName, username, avata
         }
       }
 
-      const trackLabel = tracks.map(id => getTrack(id).shortName).join(' + ');
       await tx.studentWorkspace.update({
         where: { id: ws.id },
         data: { trackName: trackLabel, examTrackIdsJson: tracks }
+      });
+    } else {
+      // Update workspace metadata & merge any missing subjects from newly chosen tracks without deleting user data
+      const existingSubs = await tx.subject.findMany({ where: { workspaceId: existingWs.id } });
+      const seenSlugs = new Set(existingSubs.map(s => s.slug));
+      for (const tId of tracks) {
+        const tr = getTrack(tId);
+        for (const sub of tr.subjects) {
+          if (seenSlugs.has(sub.slug)) continue;
+          seenSlugs.add(sub.slug);
+          await tx.subject.create({
+            data: {
+              workspaceId: existingWs.id,
+              slug: sub.slug,
+              name: sub.name,
+              color: sub.color,
+              dailyMinutes: sub.dailyMinutes,
+              dailyQuestions: sub.dailyQuestions,
+              archived: !!sub.archived
+            }
+          });
+        }
+      }
+
+      await tx.studentWorkspace.update({
+        where: { id: existingWs.id },
+        data: {
+          trackId: primaryTrack.id,
+          trackName: trackLabel,
+          examTrackIdsJson: tracks,
+          targetYear: String(targetYear || existingWs.targetYear || '2027'),
+          dailyGoalHours: dailyGoalHours || existingWs.dailyGoalHours || primaryTrack.defaultDailyHours
+        }
       });
     }
 

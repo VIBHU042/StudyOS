@@ -145,13 +145,40 @@ router.post('/habits', asyncHandler(async (req, res) => {
 
 router.put('/habits/:habitId/log', asyncHandler(async (req, res) => {
   const prisma = getPrisma();
+  const habit = await prisma.habit.findFirst({ where: { id: req.params.habitId, workspaceId: req.workspace.id } });
+  if (!habit) throw notFound('Habit not found');
   const localDate = req.body.localDate || toLocalYMD(new Date(), req.user.timezone);
   const log = await prisma.habitLog.upsert({
-    where: { habitId_localDate: { habitId: req.params.habitId, localDate } },
+    where: { habitId_localDate: { habitId: habit.id, localDate } },
     update: { value: Math.max(0, Number(req.body.value) || 0) },
-    create: { habitId: req.params.habitId, workspaceId: req.workspace.id, localDate, value: Math.max(0, Number(req.body.value) || 0) }
+    create: { habitId: habit.id, workspaceId: req.workspace.id, localDate, value: Math.max(0, Number(req.body.value) || 0) }
   });
   res.json({ log });
+}));
+
+router.patch('/habits/:habitId', asyncHandler(async (req, res) => {
+  const prisma = getPrisma();
+  const habit = await prisma.habit.findFirst({ where: { id: req.params.habitId, workspaceId: req.workspace.id } });
+  if (!habit) throw notFound('Habit not found');
+  const updated = await prisma.habit.update({
+    where: { id: habit.id },
+    data: {
+      ...(req.body.name ? { name: String(req.body.name).trim() } : {}),
+      ...(req.body.target != null ? { target: Math.max(1, Number(req.body.target) || 1) } : {}),
+      ...(req.body.unit ? { unit: String(req.body.unit).trim() } : {}),
+      ...(typeof req.body.archived === 'boolean' ? { archived: req.body.archived } : {})
+    }
+  });
+  res.json({ habit: updated });
+}));
+
+// Soft-delete preserves HabitLog history, study sessions & XP ledger untouched
+router.delete('/habits/:habitId', asyncHandler(async (req, res) => {
+  const prisma = getPrisma();
+  const habit = await prisma.habit.findFirst({ where: { id: req.params.habitId, workspaceId: req.workspace.id } });
+  if (!habit) throw notFound('Habit not found');
+  await prisma.habit.update({ where: { id: habit.id }, data: { archived: true } });
+  res.json({ ok: true, id: habit.id, archived: true });
 }));
 
 router.get('/milestones', asyncHandler(async (req, res) => {

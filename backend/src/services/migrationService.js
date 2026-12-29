@@ -589,7 +589,7 @@ async function exportWorkspace(prisma, workspace) {
     prisma.studySession.findMany({ where: { workspaceId: workspace.id }, orderBy: { localDate: 'asc' } }),
     prisma.test.findMany({ where: { workspaceId: workspace.id }, orderBy: { localDate: 'asc' } }),
     prisma.mistake.findMany({ where: { workspaceId: workspace.id } }),
-    prisma.habit.findMany({ where: { workspaceId: workspace.id } }),
+    prisma.habit.findMany({ where: { workspaceId: workspace.id, archived: false } }),
     prisma.habitLog.findMany({ where: { workspaceId: workspace.id } }),
     prisma.dailyCompletion ? prisma.dailyCompletion.findMany({ where: { workspaceId: workspace.id } }) : Promise.resolve([]),
     prisma.milestone.findMany({ where: { workspaceId: workspace.id }, orderBy: { targetDate: 'asc' } }),

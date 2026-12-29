@@ -34,7 +34,7 @@ async function requireAuth(req, res, next) {
       if (session) {
         await prisma.authSession.delete({ where: { id: session.id } }).catch(() => {});
       }
-      res.clearCookie(env.sessionCookieName, { httpOnly: true, sameSite: 'lax', path: '/' });
+      res.clearCookie(env.sessionCookieName, { httpOnly: true, sameSite: 'lax', secure: env.isProd, path: '/' });
       throw unauthorized('Session expired. Please sign in again.');
     }
 
