@@ -39,7 +39,8 @@ router.post('/migration/import', asyncHandler(async (req, res) => {
   const summary = await executeImport(getPrisma(), {
     workspaceId: req.workspace.id,
     backup: req.body.backup,
-    timezone: req.user.timezone
+    timezone: req.user.timezone,
+    applySettings: Boolean(req.body.applySettings)
   });
   res.json({ summary });
 }));

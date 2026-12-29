@@ -1,0 +1,455 @@
+// StudyOS PostgreSQL Cloud Sync Adapter
+// When signed in: PostgreSQL is the single source of truth for ALL original StudyOS tabs.
+// When signed out / offline: original localStorage mode keeps working separately and untouched.
+window.StudyCloudSync = (function () {
+  const api = window.StudyAPI;
+  const offline = window.StudyOffline;
+  let active = false;
+  let currentUserId = null;
+  let index = null;
+  const dataByWid = new Map();
+  const prevByWid = new Map();
+  let syncQueue = Promise.resolve();
+
+  function clone(v) {
+    try { return structuredClone(v); } catch (_) { return JSON.parse(JSON.stringify(v)); }
+  }
+
+  function mapExportToStudentData(exp) {
+    const ws = exp.workspace || {};
+    const fs = exp.focusSettings || {};
+    const completions = {};
+    for (const c of (exp.completions || [])) {
+      if (!c.completed) continue;
+      if (!completions[c.localDate]) completions[c.localDate] = {};
+      completions[c.localDate][c.subjectId] = true;
+    }
+
+    const freezesList = Array.isArray(exp.streakFreezes) ? exp.streakFreezes : [];
+    const holidays = freezesList.filter(f => f.kind === 'holiday' || f.localDate).map(f => f.localDate).filter(Boolean);
+    const weekStart = (() => {
+      const d = new Date();
+      d.setDate(d.getDate() - d.getDay());
+      return d.toISOString().slice(0, 10);
+    })();
+    const usedThisWeek = freezesList.filter(f => (f.localDate || '') >= weekStart).length;
+
+    return {
+      version: 2,
+      trackId: ws.trackId || 'custom',
+      trackName: ws.trackName || 'StudyOS Workspace',
+      marking: {
+        correct: Number(ws.markCorrect ?? 4),
+        incorrect: Number(ws.markIncorrect ?? -1)
+      },
+      dailyGoalHours: Number(ws.dailyGoalHours || 6),
+      gamification: ws.gamificationEnabled !== false,
+      subjects: (exp.subjects || []).map(s => ({
+        id: s.id,
+        name: s.name,
+        color: s.color || '#1f4db8',
+        dailyMinutes: Number(s.dailyMinutes) || 60,
+        dailyQuestions: Number(s.dailyQuestions) || 15,
+        archived: Boolean(s.archived)
+      })),
+      chapters: (exp.chapters || []).map(c => ({
+        id: c.id,
+        subjectId: c.subjectId,
+        name: c.name,
+        status: c.status || 'In Progress',
+        confidence: Number(c.confidence) || 3,
+        notes: c.notes || '',
+        url: c.resourceUrl || '',
+        lastVideoTimestampSec: Number(c.lastVideoTimestampSec) || 0
+      })),
+      sessions: (exp.sessions || []).map(s => ({
+        id: s.id,
+        date: s.localDate,
+        subjectId: s.subjectId || 'general',
+        chapter: s.chapterName || '',
+        activity: s.activity || 'Study',
+        minutes: Number(s.minutes) || 0,
+        questions: Number(s.questions) || 0,
+        correct: Number(s.correct) || 0,
+        notes: s.notes || '',
+        source: s.source || 'manual',
+        createdAt: s.createdAt ? new Date(s.createdAt).getTime() : Date.now()
+      })),
+      tests: (exp.tests || []).map(t => ({
+        id: t.id,
+        date: t.localDate,
+        name: t.name,
+        subjectId: t.subjectId || 'all',
+        totalQ: Number(t.totalQ) || 0,
+        attempted: Number(t.attempted) || 0,
+        correct: Number(t.correct) || 0,
+        incorrect: Number(t.incorrect) || 0,
+        minutes: Number(t.minutes) || 0,
+        score: Number(t.score) || 0,
+        maxScore: Number(t.maxScore) || 100,
+        notes: t.notes || ''
+      })),
+      mistakes: (exp.mistakes || []).map(m => ({
+        id: m.id,
+        date: m.localDate,
+        subjectId: m.subjectId || 'general',
+        tag: m.tag || 'Conceptual',
+        prompt: m.prompt || '',
+        resolution: m.resolution || '',
+        reviewed: Boolean(m.reviewed)
+      })),
+      habits: (exp.habits || []).map(h => ({
+        id: h.id,
+        name: h.name,
+        target: Number(h.target) || 1,
+        unit: h.unit || 'session',
+        logs: h.logs && typeof h.logs === 'object' ? { ...h.logs } : {}
+      })),
+      milestones: (exp.milestones || []).map(ms => ({
+        id: ms.id,
+        name: ms.name,
+        date: ms.targetDate,
+        completed: Boolean(ms.completed)
+      })),
+      completions,
+      xpLedger: (exp.xpLedger || []).map(e => ({
+        id: e.id,
+        date: e.localDate,
+        xp: Number(e.xp) || 0,
+        reason: e.reason || '',
+        type: e.type || (Number(e.xp) >= 0 ? 'earn' : 'spend')
+      })),
+      shop: {
+        freezes: Math.max(0, Number(exp.settings?.freezes || 0)),
+        usedThisWeek,
+        holidays
+      },
+      focusConfig: {
+        focusMin: Math.max(1, Number(fs.focusMin) || 50),
+        breakMin: Math.max(0, Number(fs.breakMin) || 10),
+        rounds: Math.max(1, Math.min(12, Number(fs.rounds) || 3)),
+        autoStart: fs.autoStart !== false,
+        sound: fs.sound !== false
+      }
+    };
+  }
+
+  function setStatus(status) {
+    const pill = document.getElementById('sync-status-pill');
+    if (!pill) return;
+    pill.textContent = status;
+    pill.className = 'badge hide-xs ' + (
+      status === 'Saved' || status === 'Cloud DB' ? 'badge-ok'
+        : status === 'Saving' ? 'badge-accent'
+        : status === 'Offline' || status === 'Pending sync' ? 'badge-warn'
+        : 'badge-bad'
+    );
+  }
+
+  async function refreshWorkspace(wid, rerender = true) {
+    if (!active || !wid) return null;
+    const exp = await api.exportWorkspace(wid);
+    const mapped = mapExportToStudentData(exp);
+    dataByWid.set(wid, mapped);
+    prevByWid.set(wid, clone(mapped));
+    if (rerender && window.StudyApp && index?.activeId === wid) {
+      window.StudyApp.applyCloudState(index, mapped);
+    }
+    return mapped;
+  }
+
+  async function diffAndSync(wid, prev, next) {
+    if (!prev || !next) return;
+    setStatus('Saving');
+
+    // 1. Workspace settings & marking
+    if (
+      prev.dailyGoalHours !== next.dailyGoalHours ||
+      prev.gamification !== next.gamification ||
+      prev.marking?.correct !== next.marking?.correct ||
+      prev.marking?.incorrect !== next.marking?.incorrect
+    ) {
+      await api.updateWorkspace(wid, {
+        dailyGoalHours: Number(next.dailyGoalHours) || 6,
+        gamificationEnabled: next.gamification !== false,
+        markCorrect: Number(next.marking?.correct ?? 4),
+        markIncorrect: Number(next.marking?.incorrect ?? -1)
+      });
+    }
+
+    // 2. Focus Timer settings
+    if (JSON.stringify(prev.focusConfig) !== JSON.stringify(next.focusConfig)) {
+      const fc = next.focusConfig || {};
+      await api.saveFocusSettings(wid, {
+        focusMin: Math.max(1, Number(fc.focusMin) || 50),
+        breakMin: Math.max(0, Number(fc.breakMin) || 10),
+        rounds: Math.max(1, Math.min(12, Number(fc.rounds) || 3)),
+        autoStart: fc.autoStart !== false,
+        sound: fc.sound !== false
+      });
+    }
+
+    // 3. Subjects (add / archive / edit)
+    const prevSubs = new Map((prev.subjects || []).map(s => [s.id, s]));
+    for (const s of (next.subjects || [])) {
+      const old = prevSubs.get(s.id);
+      if (!old) {
+        await api.createSubject(wid, { name: s.name, color: s.color, dailyMinutes: s.dailyMinutes, dailyQuestions: s.dailyQuestions });
+      } else if (old.archived !== s.archived || old.name !== s.name || old.dailyMinutes !== s.dailyMinutes || old.dailyQuestions !== s.dailyQuestions) {
+        await api.updateSubject(wid, s.id, { name: s.name, archived: Boolean(s.archived), dailyMinutes: s.dailyMinutes, dailyQuestions: s.dailyQuestions });
+      }
+    }
+
+    // 4. Chapters (add / update status/notes / delete)
+    const prevCh = new Map((prev.chapters || []).map(c => [c.id, c]));
+    const nextChIds = new Set((next.chapters || []).map(c => c.id));
+    for (const c of (next.chapters || [])) {
+      const old = prevCh.get(c.id);
+      if (!old) {
+        await api.createChapter(wid, {
+          subjectId: c.subjectId,
+          name: c.name,
+          status: c.status || 'In Progress',
+          confidence: Number(c.confidence) || 3,
+          notes: c.notes || '',
+          resourceUrl: c.url || ''
+        });
+      } else if (old.status !== c.status || old.notes !== c.notes || old.name !== c.name || old.confidence !== c.confidence) {
+        await api.updateChapter(wid, c.id, { status: c.status, notes: c.notes, name: c.name, confidence: Number(c.confidence) || 3 });
+      }
+    }
+    for (const old of (prev.chapters || [])) {
+      if (!nextChIds.has(old.id)) await api.deleteChapter(wid, old.id).catch(() => {});
+    }
+
+    // 5. Study Sessions (add / delete)
+    const prevSes = new Set((prev.sessions || []).map(s => s.id));
+    const nextSes = new Set((next.sessions || []).map(s => s.id));
+    for (const s of (next.sessions || [])) {
+      if (!prevSes.has(s.id)) {
+        const payload = {
+          clientId: `ui:${s.id}`,
+          subjectId: s.subjectId || null,
+          chapterName: s.chapter || '',
+          localDate: s.date,
+          activity: s.activity || 'Study',
+          minutes: Math.max(1, Math.round(Number(s.minutes) || 1)),
+          questions: Math.max(0, Math.round(Number(s.questions) || 0)),
+          correct: Math.max(0, Math.round(Number(s.correct) || 0)),
+          notes: s.notes || ''
+        };
+        try { await api.createSession(wid, payload); }
+        catch (err) {
+          if (offline && (!navigator.onLine || err.status >= 500 || !err.status)) {
+            offline.enqueue({ type: 'session', workspaceId: wid, clientId: payload.clientId, payload });
+          } else { throw err; }
+        }
+      }
+    }
+    for (const old of (prev.sessions || [])) {
+      if (!nextSes.has(old.id)) await api.deleteSession(wid, old.id).catch(() => {});
+    }
+
+    // 6. Daily Completions
+    const allDates = new Set([...Object.keys(prev.completions || {}), ...Object.keys(next.completions || {})]);
+    for (const date of allDates) {
+      const pm = prev.completions?.[date] || {};
+      const nm = next.completions?.[date] || {};
+      const allSubs = new Set([...Object.keys(pm), ...Object.keys(nm)]);
+      for (const sid of allSubs) {
+        if (Boolean(pm[sid]) !== Boolean(nm[sid])) {
+          await api.setCompletion(wid, { subjectId: sid, localDate: date, completed: Boolean(nm[sid]) });
+        }
+      }
+    }
+
+    // 7. Tests (add / delete)
+    const prevT = new Set((prev.tests || []).map(t => t.id));
+    const nextT = new Set((next.tests || []).map(t => t.id));
+    for (const t of (next.tests || [])) {
+      if (!prevT.has(t.id)) {
+        await api.createTest(wid, {
+          name: t.name,
+          localDate: t.date,
+          subjectId: t.subjectId === 'all' ? null : (t.subjectId || null),
+          totalQ: Math.max(1, Number(t.totalQ) || 1),
+          correct: Math.max(0, Number(t.correct) || 0),
+          incorrect: Math.max(0, Number(t.incorrect) || 0),
+          minutes: Math.max(0, Number(t.minutes) || 0),
+          notes: t.notes || ''
+        });
+      }
+    }
+    for (const old of (prev.tests || [])) {
+      if (!nextT.has(old.id)) await api.deleteTest(wid, old.id).catch(() => {});
+    }
+
+    // 8. Mistakes (add / toggle reviewed / delete)
+    const prevM = new Map((prev.mistakes || []).map(m => [m.id, m]));
+    const nextMIds = new Set((next.mistakes || []).map(m => m.id));
+    for (const m of (next.mistakes || [])) {
+      const old = prevM.get(m.id);
+      if (!old) {
+        await api.createMistake(wid, {
+          subjectId: m.subjectId || null,
+          tag: ['Conceptual', 'Silly Mistake', 'Time Pressure', 'Unattempted'].includes(m.tag) ? m.tag : 'Conceptual',
+          prompt: m.prompt,
+          resolution: m.resolution || ''
+        });
+      } else if (old.reviewed !== m.reviewed || old.resolution !== m.resolution) {
+        await api.updateMistake(wid, m.id, { reviewed: Boolean(m.reviewed), resolution: m.resolution || '' });
+      }
+    }
+    for (const old of (prev.mistakes || [])) {
+      if (!nextMIds.has(old.id)) await api.deleteMistake(wid, old.id).catch(() => {});
+    }
+
+    // 9. Habits & Logs
+    const prevH = new Map((prev.habits || []).map(h => [h.id || h.name, h]));
+    for (const h of (next.habits || [])) {
+      const key = h.id || h.name;
+      const old = prevH.get(key);
+      if (!old) {
+        await api.createHabit(wid, { name: h.name, target: Math.max(1, Number(h.target) || 1), unit: h.unit || 'session' });
+      } else if (h.id) {
+        const logDates = new Set([...Object.keys(old.logs || {}), ...Object.keys(h.logs || {})]);
+        for (const d of logDates) {
+          if (Number(old.logs?.[d] || 0) !== Number(h.logs?.[d] || 0)) {
+            await api.logHabit(wid, h.id, { localDate: d, value: Math.max(0, Number(h.logs?.[d]) || 0) });
+          }
+        }
+      }
+    }
+
+    // 10. Milestones
+    const prevMs = new Map((prev.milestones || []).map(ms => [ms.id, ms]));
+    for (const ms of (next.milestones || [])) {
+      const old = prevMs.get(ms.id);
+      if (!old) {
+        await api.createMilestone(wid, { name: ms.name, targetDate: ms.date });
+      } else if (old.completed !== ms.completed) {
+        await api.updateMilestone(wid, ms.id, { completed: Boolean(ms.completed) });
+      }
+    }
+
+    // 11. XP Store purchases (Holiday Pass / Streak Freeze — server calculates & validates XP)
+    const prevHol = new Set(prev.shop?.holidays || []);
+    for (const d of (next.shop?.holidays || [])) {
+      if (!prevHol.has(d)) {
+        await api.purchaseXp(wid, { itemType: 'holiday', targetDate: d, idempotencyKey: `hol:${wid}:${d}` }).catch(() => {});
+      }
+    }
+    if ((next.shop?.freezes || 0) > (prev.shop?.freezes || 0)) {
+      await api.purchaseXp(wid, { itemType: 'freeze', idempotencyKey: `frz:${wid}:${Date.now()}` }).catch(() => {});
+    }
+
+    // Refresh from PostgreSQL so DB IDs, XP ledger & streaks stay strictly authoritative
+    await refreshWorkspace(wid, true);
+    setStatus('Saved');
+  }
+
+  function queueSave(wid, nextData) {
+    if (!active || !wid) return;
+    const prev = prevByWid.get(wid);
+    const snapNext = clone(nextData);
+    dataByWid.set(wid, snapNext);
+    syncQueue = syncQueue
+      .then(() => diffAndSync(wid, prev, snapNext))
+      .catch((err) => {
+        setStatus('Sync failed');
+        window.StudySession?.toast?.(`Cloud sync failed: ${err.message}`, true);
+      });
+  }
+
+  async function hydrateAccount(user, preferredWid) {
+    if (!user) {
+      active = false;
+      currentUserId = null;
+      index = null;
+      dataByWid.clear();
+      prevByWid.clear();
+      window.StudyApp?.setCloudMode?.(false);
+      return;
+    }
+
+    // Clear previous user's in-memory state immediately so accounts never mix
+    if (currentUserId !== user.id) {
+      dataByWid.clear();
+      prevByWid.clear();
+    }
+    currentUserId = user.id;
+    active = true;
+    setStatus('Saving');
+
+    try {
+      const wsRes = await api.workspaces();
+      const workspaces = wsRes.workspaces || [];
+      if (!workspaces.length) {
+        window.StudyApp?.setCloudMode?.(false);
+        return;
+      }
+
+      const activeId = workspaces.some(w => w.id === preferredWid) ? preferredWid : workspaces[0].id;
+      index = {
+        activeId,
+        students: workspaces.map(w => ({
+          id: w.id,
+          name: w.name,
+          trackId: w.trackId || 'custom',
+          targetYear: w.targetYear || '2027',
+          createdAt: w.createdAt ? new Date(w.createdAt).getTime() : Date.now()
+        }))
+      };
+      window.StudySession?.setWorkspaceId?.(activeId);
+
+      const mapped = await refreshWorkspace(activeId, false);
+      window.StudyApp?.setCloudMode?.(true, index, mapped);
+      setStatus('Saved');
+    } catch (err) {
+      setStatus('Sync failed');
+      window.StudySession?.toast?.(`Failed to load cloud data: ${err.message}`, true);
+    }
+  }
+
+  window.addEventListener('studyos:auth', (e) => {
+    const d = e.detail || {};
+    hydrateAccount(d.backendOnline ? d.user : null, d.workspaceId || null);
+  });
+
+  return {
+    isActive: () => active,
+    getIndex: () => index,
+    loadWorkspace: async (wid) => {
+      if (!active) return null;
+      index.activeId = wid;
+      window.StudySession?.setWorkspaceId?.(wid);
+      return refreshWorkspace(wid, false);
+    },
+    saveWorkspaceData: (wid, data) => queueSave(wid, data),
+    refreshActive: () => (active && index?.activeId ? refreshWorkspace(index.activeId, true) : Promise.resolve(null)),
+    createWorkspace: async ({ name, trackId, targetYear }) => {
+      const res = await api.createWorkspace({ name, trackId, targetYear });
+      const w = res.workspace;
+      index.students.push({ id: w.id, name: w.name, trackId: w.trackId || trackId, targetYear: w.targetYear || targetYear, createdAt: Date.now() });
+      index.activeId = w.id;
+      window.StudySession?.setWorkspaceId?.(w.id);
+      const data = await refreshWorkspace(w.id, false);
+      return { idx: clone(index), stu: index.students[index.students.length - 1], data };
+    },
+    deleteWorkspace: async (wid) => {
+      await api.deleteWorkspace(wid);
+      index.students = index.students.filter(s => s.id !== wid);
+      dataByWid.delete(wid);
+      prevByWid.delete(wid);
+      if (index.activeId === wid) index.activeId = index.students[0]?.id;
+      window.StudySession?.setWorkspaceId?.(index.activeId);
+      return clone(index);
+    },
+    renameWorkspace: async (wid, name, targetYear) => {
+      await api.updateWorkspace(wid, { ...(name ? { name } : {}), ...(targetYear ? { targetYear } : {}) });
+      const s = index.students.find(x => x.id === wid);
+      if (s) { if (name) s.name = name; if (targetYear) s.targetYear = targetYear; }
+      return clone(index);
+    }
+  };
+})();

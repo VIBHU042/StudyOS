@@ -225,72 +225,170 @@
     });
   }
 
+  function downloadJsonFile(obj, filename) {
+    const blob = new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
+
   function openMigrationModal() {
     if (!activeWorkspaceId) {
       toast('Sign in to migrate local StudyOS data.', true);
       return;
     }
+    const rawV1 = (() => { try { return localStorage.getItem('studyos.v1'); } catch (_) { return null; } })();
     let parsedBackup = null;
+    let sourceLabel = '';
+
     openModal(
-      'Import StudyOS v2 Backup (JSON)',
+      'Safe Import · localStorage (studyos.v1) → PostgreSQL',
       `<div class="stack" style="gap:12px">
-        <p style="margin:0;font-size:13px;color:var(--text-secondary)">Upload a StudyOS v2 JSON export file to preview and safely import subjects, chapters, sessions, tests, mistakes, habits, and XP without duplicating existing records.</p>
-        <input class="input" type="file" id="bridge-mig-file" accept=".json,application/json">
-        <button class="btn" id="bridge-mig-local">Use Current Browser Local Data</button>
-        <div id="bridge-mig-preview" style="font-size:13px"></div>
-        <div class="row-wrap" style="justify-content:flex-end;gap:8px">
-          <button class="btn" data-bridge="close">Cancel</button>
-          <button class="btn btn-primary" id="bridge-mig-import" disabled>Import into PostgreSQL</button>
+        <div class="notice info">
+          <span>Your existing <code>localStorage</code> data (including <code>studyos.v1</code>) is <strong>never deleted or overwritten</strong>. Always download a backup before importing.</span>
         </div>
-      </div>`
+        <div class="row-wrap" style="gap:8px">
+          ${rawV1 ? `<button class="btn btn-primary btn-sm" id="bridge-mig-v1">Load studyos.v1 from browser</button>` : `<span class="badge">studyos.v1 not found in this browser</span>`}
+          <button class="btn btn-sm" id="bridge-mig-local">Load current v2 local student</button>
+          <label class="btn btn-sm" style="cursor:pointer">Upload JSON<input type="file" id="bridge-mig-file" accept=".json,application/json" style="display:none"></label>
+        </div>
+        <div class="row-wrap" style="gap:8px;align-items:center">
+          <button class="btn btn-sm" id="bridge-mig-download" disabled>1. Download Backup (JSON)</button>
+          <span id="bridge-mig-source" style="font-size:12px;color:var(--text-muted)"></span>
+        </div>
+        <div id="bridge-mig-preview" style="font-size:12.5px"></div>
+        <div id="bridge-mig-confirm-box" style="display:none" class="card stack">
+          <label style="display:flex;align-items:flex-start;gap:8px;font-size:12.5px;padding:10px 12px 2px">
+            <input type="checkbox" id="bridge-mig-apply-settings">
+            <span>Also apply backup daily goal, marking scheme &amp; focus timer settings (unchecked keeps current cloud settings).</span>
+          </label>
+          <label style="display:flex;align-items:flex-start;gap:8px;font-size:12.5px;padding:4px 12px 10px">
+            <input type="checkbox" id="bridge-mig-confirm">
+            <span>I understand this merges new records into my cloud workspace, skips duplicates, and leaves my browser <code>localStorage</code> untouched.</span>
+          </label>
+        </div>
+        <div id="bridge-mig-result"></div>
+        <div class="row-wrap" style="justify-content:flex-end;gap:8px">
+          <button class="btn" data-bridge="close">Close</button>
+          <button class="btn btn-primary" id="bridge-mig-import" disabled>2. Confirm &amp; Import to PostgreSQL</button>
+        </div>
+      </div>`,
+      '',
+      true
     );
 
-    async function runPreview(data) {
+    const dlBtn = document.getElementById('bridge-mig-download');
+    const srcEl = document.getElementById('bridge-mig-source');
+    const box = document.getElementById('bridge-mig-preview');
+    const confirmBox = document.getElementById('bridge-mig-confirm-box');
+    const confirmChk = document.getElementById('bridge-mig-confirm');
+    const settingsChk = document.getElementById('bridge-mig-apply-settings');
+    const impBtn = document.getElementById('bridge-mig-import');
+    const resultBox = document.getElementById('bridge-mig-result');
+
+    confirmChk?.addEventListener('change', () => {
+      impBtn.disabled = !(parsedBackup && confirmChk.checked);
+    });
+
+    dlBtn?.addEventListener('click', () => {
+      if (!parsedBackup) return;
+      const stamp = new Date().toISOString().slice(0, 10);
+      downloadJsonFile(parsedBackup, `studyos-backup-before-import-${stamp}.json`);
+      toast('Backup downloaded.');
+    });
+
+    async function runPreview(data, label) {
       parsedBackup = data;
-      const box = document.getElementById('bridge-mig-preview');
-      const impBtn = document.getElementById('bridge-mig-import');
-      box.textContent = 'Validating backup…';
+      sourceLabel = label;
+      srcEl.textContent = label;
+      dlBtn.disabled = false;
+      resultBox.innerHTML = '';
+      confirmChk.checked = false;
+      impBtn.disabled = true;
+      box.textContent = 'Validating backup and checking duplicates…';
       try {
         const res = await api.previewMigration(activeWorkspaceId, data);
-        const s = res.summary || res.preview || res;
-        box.innerHTML = `<div class="notice ok"><span>Preview ready: ${esc(JSON.stringify(s))}</span></div>`;
-        impBtn.disabled = false;
+        const p = res.preview || res;
+        const c = p.counts || {};
+        const d = p.duplicates || {};
+        const ex = p.existing?.counts || {};
+        const xp = p.xpTotals || {};
+        const conflictsHtml = (p.conflicts || []).map(msg => `<div class="notice warn" style="margin-top:6px"><span>${esc(msg)}</span></div>`).join('');
+
+        box.innerHTML = `
+          <div class="card" style="padding:12px">
+            <div class="between" style="margin-bottom:8px;flex-wrap:wrap;gap:6px">
+              <strong>Import Preview · StudyOS v${esc(p.sourceVersion || 1)}</strong>
+              <span class="badge badge-accent">${esc(p.trackName || '')}</span>
+            </div>
+            <table style="width:100%;border-collapse:collapse;font-size:12px">
+              <thead><tr style="border-bottom:1px solid var(--border);text-align:left"><th style="padding:4px">Entity</th><th>Cloud Now</th><th>In Backup</th><th>Duplicates (Skip)</th></tr></thead>
+              <tbody>
+                <tr style="border-bottom:1px solid var(--border)"><td style="padding:4px">Sessions</td><td>${ex.sessions ?? 0}</td><td>${c.sessions ?? 0}</td><td>${d.sessions ?? 0}</td></tr>
+                <tr style="border-bottom:1px solid var(--border)"><td style="padding:4px">Chapters</td><td>${ex.chapters ?? 0}</td><td>${c.chapters ?? 0}</td><td>${d.chapters ?? 0}</td></tr>
+                <tr style="border-bottom:1px solid var(--border)"><td style="padding:4px">Tests</td><td>${ex.tests ?? 0}</td><td>${c.tests ?? 0}</td><td>${d.tests ?? 0}</td></tr>
+                <tr style="border-bottom:1px solid var(--border)"><td style="padding:4px">Mistakes</td><td>${ex.mistakes ?? 0}</td><td>${c.mistakes ?? 0}</td><td>${d.mistakes ?? 0}</td></tr>
+                <tr style="border-bottom:1px solid var(--border)"><td style="padding:4px">Habits</td><td>${ex.habits ?? 0}</td><td>${c.habits ?? 0}</td><td>${d.habits ?? 0}</td></tr>
+                <tr style="border-bottom:1px solid var(--border)"><td style="padding:4px">Milestones</td><td>${ex.milestones ?? 0}</td><td>${c.milestones ?? 0}</td><td>${d.milestones ?? 0}</td></tr>
+                <tr style="border-bottom:1px solid var(--border)"><td style="padding:4px">XP Entries</td><td>${ex.xpLedger ?? 0}</td><td>${c.xpLedger ?? 0}</td><td>${d.xpLedger ?? 0}</td></tr>
+                <tr><td style="padding:4px"><strong>Net XP Total</strong></td><td><strong>${xp.existingBalance ?? 0}</strong></td><td><strong>+${xp.incomingNet ?? 0}</strong></td><td>Adding: <strong>${xp.newNetToAdd ?? 0}</strong> → Projected: <strong>${xp.projectedBalance ?? 0}</strong></td></tr>
+              </tbody>
+            </table>
+            ${conflictsHtml}
+          </div>`;
+        confirmBox.style.display = 'block';
       } catch (err) {
         box.innerHTML = `<div class="notice warn"><span>${esc(err.message)}</span></div>`;
-        impBtn.disabled = true;
+        confirmBox.style.display = 'none';
       }
     }
 
-    document.getElementById('bridge-mig-file')?.addEventListener('change', async (e) => {
-      const f = e.target.files?.[0];
-      if (!f) return;
-      try {
-        const json = JSON.parse(await f.text());
-        await runPreview(json);
-      } catch (_) {
-        document.getElementById('bridge-mig-preview').textContent = 'Invalid JSON file.';
-      }
+    document.getElementById('bridge-mig-v1')?.addEventListener('click', () => {
+      try { runPreview(JSON.parse(rawV1), 'Source: localStorage["studyos.v1"]'); }
+      catch (_) { box.innerHTML = '<div class="notice warn"><span>Could not parse studyos.v1 JSON.</span></div>'; }
     });
 
-    document.getElementById('bridge-mig-local')?.addEventListener('click', async () => {
+    document.getElementById('bridge-mig-local')?.addEventListener('click', () => {
       try {
         const idx = window.StudyStore.loadIndex();
         const active = idx.students.find(s => s.id === idx.activeId) || idx.students[0];
         const data = window.StudyStore.loadStudentData(active.id);
-        await runPreview({ student: active, data });
+        runPreview({ version: 2, student: active, data }, `Source: local student "${active.name}"`);
       } catch (err) {
-        document.getElementById('bridge-mig-preview').textContent = err.message;
+        box.innerHTML = `<div class="notice warn"><span>${esc(err.message)}</span></div>`;
       }
     });
 
-    document.getElementById('bridge-mig-import')?.addEventListener('click', async () => {
-      if (!parsedBackup) return;
+    document.getElementById('bridge-mig-file')?.addEventListener('change', async (e) => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      try { runPreview(JSON.parse(await f.text()), `Source: file "${f.name}"`); }
+      catch (_) { box.innerHTML = '<div class="notice warn"><span>Invalid JSON file.</span></div>'; }
+    });
+
+    impBtn?.addEventListener('click', async () => {
+      if (!parsedBackup || !confirmChk.checked) return;
+      impBtn.disabled = true;
+      resultBox.innerHTML = '<div style="font-size:12.5px;color:var(--text-muted)">Importing into PostgreSQL and verifying totals…</div>';
       try {
-        await api.importMigration(activeWorkspaceId, parsedBackup);
-        toast('Backup imported safely into PostgreSQL!');
-        closeModal();
+        const res = await api.importMigration(activeWorkspaceId, parsedBackup, Boolean(settingsChk?.checked));
+        const s = res.summary || {};
+        const v = s.verification || {};
+        const after = v.after || {};
+        const ok = v.verified !== false;
+        resultBox.innerHTML = `
+          <div class="notice ${ok ? 'ok' : 'warn'}">
+            <span><strong>${ok ? 'VERIFIED' : 'CHECK TOTALS'}</strong> — Imported ${s.sessions ?? 0} sessions, ${s.chapters ?? 0} chapters, ${s.tests ?? 0} tests, ${s.xpLedger ?? 0} XP entries. Skipped ${s.skippedDuplicates ?? 0} duplicates. Cloud totals now: <strong>${after.counts?.sessions ?? 0} sessions</strong>, <strong>${after.counts?.tests ?? 0} tests</strong>, <strong>${after.xpBalance ?? 0} XP</strong>. Your <code>localStorage</code> was left untouched.</span>
+          </div>`;
+        toast(ok ? 'Import complete & verified!' : 'Import finished — please check totals.', !ok);
+        if (window.StudyCloudSync?.isActive()) {
+          await window.StudyCloudSync.refreshActive();
+        }
       } catch (err) {
-        document.getElementById('bridge-mig-preview').innerHTML = `<div class="notice warn"><span>${esc(err.message)}</span></div>`;
+        resultBox.innerHTML = `<div class="notice warn"><span>${esc(err.message)}</span></div>`;
+        impBtn.disabled = false;
       }
     });
   }

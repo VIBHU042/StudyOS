@@ -66,7 +66,10 @@
 
   function loadCurrent() {
     const stu = activeStudent();
-    state.data = S.loadStudentData(stu.id);
+    const cs = window.StudyCloudSync;
+    if (!cs || !cs.isActive()) {
+      state.data = S.loadStudentData(stu.id);
+    }
     const activeSubs = state.data.subjects.filter(s => !s.archived);
     if (!state.timer.subjectId || !activeSubs.some(s => s.id === state.timer.subjectId)) {
       state.timer.subjectId = activeSubs[0] ? activeSubs[0].id : null;
@@ -79,6 +82,11 @@
   }
 
   function persist() {
+    const cs = window.StudyCloudSync;
+    if (cs && cs.isActive()) {
+      cs.saveWorkspaceData(activeStudent().id, state.data);
+      return;
+    }
     S.saveStudentData(activeStudent().id, state.data);
   }
 
@@ -587,14 +595,13 @@
         document.querySelectorAll('#track-picker .track-option').forEach(b => b.classList.toggle('selected', b === btn));
       });
     });
-    document.getElementById('add-student-form').addEventListener('submit', e => {
+    document.getElementById('add-student-form').addEventListener('submit', async e => {
       e.preventDefault();
       const fd = new FormData(e.target);
-      const res = S.addStudent({
-        name: fd.get('name'),
-        trackId: selectedTrack,
-        targetYear: fd.get('targetYear') || '2027'
-      });
+      const cs = window.StudyCloudSync;
+      const res = cs && cs.isActive()
+        ? await cs.createWorkspace({ name: fd.get('name'), trackId: selectedTrack, targetYear: fd.get('targetYear') || '2027' })
+        : S.addStudent({ name: fd.get('name'), trackId: selectedTrack, targetYear: fd.get('targetYear') || '2027' });
       state.index = res.idx;
       state.data = res.data;
       state.view = 'overview';
@@ -909,6 +916,18 @@
     }
     if (act === 'switch-student') {
       stopTimer();
+      const cs = window.StudyCloudSync;
+      if (cs && cs.isActive()) {
+        cs.loadWorkspace(target.dataset.id).then(d => {
+          state.index = cs.getIndex();
+          if (d) state.data = d;
+          loadCurrent();
+          state.view = 'overview';
+          render();
+          toast(`Switched to ${activeStudent().name}`);
+        });
+        return;
+      }
       state.index = S.setActiveStudent(target.dataset.id);
       loadCurrent();
       state.view = 'overview';
@@ -917,6 +936,19 @@
       return;
     }
     if (act === 'delete-student') {
+      const cs = window.StudyCloudSync;
+      if (cs && cs.isActive()) {
+        cs.deleteWorkspace(target.dataset.id).then(res => {
+          state.index = res;
+          return cs.loadWorkspace(res.activeId);
+        }).then(d => {
+          if (d) state.data = d;
+          loadCurrent();
+          render();
+          toast('Student workspace removed');
+        }).catch(err => toast(err.message));
+        return;
+      }
       const res = S.deleteStudent(target.dataset.id);
       if (!res) return toast('Keep at least one student workspace');
       state.index = res;
@@ -1058,12 +1090,22 @@
     }
     if (act === 'timer-subject') { state.timer.subjectId = t.value; render(); }
     if (act === 'update-student-name') {
-      state.index = S.renameStudent(activeStudent().id, t.value, null);
-      renderNav(); renderTopbar(); toast('Name updated');
+      const cs = window.StudyCloudSync;
+      if (cs && cs.isActive()) {
+        cs.renameWorkspace(activeStudent().id, t.value, null).then(idx => { state.index = idx; renderNav(); renderTopbar(); toast('Name updated'); });
+      } else {
+        state.index = S.renameStudent(activeStudent().id, t.value, null);
+        renderNav(); renderTopbar(); toast('Name updated');
+      }
     }
     if (act === 'update-student-year') {
-      state.index = S.renameStudent(activeStudent().id, null, t.value);
-      toast('Target year updated');
+      const cs = window.StudyCloudSync;
+      if (cs && cs.isActive()) {
+        cs.renameWorkspace(activeStudent().id, null, t.value).then(idx => { state.index = idx; toast('Target year updated'); });
+      } else {
+        state.index = S.renameStudent(activeStudent().id, null, t.value);
+        toast('Target year updated');
+      }
     }
     if (act === 'update-daily-goal') {
       state.data.dailyGoalHours = Math.max(0.5, Math.min(18, Number(t.value) || 6));
@@ -1131,6 +1173,27 @@
       }
     }
   });
+
+  window.StudyApp = {
+    setCloudMode: (enabled, cloudIndex, cloudData) => {
+      if (enabled && cloudIndex && cloudData) {
+        state.index = cloudIndex;
+        state.data = cloudData;
+        loadCurrent();
+        render();
+      } else {
+        state.index = S.loadIndex();
+        loadCurrent();
+        render();
+      }
+    },
+    applyCloudState: (cloudIndex, cloudData) => {
+      if (cloudIndex) state.index = cloudIndex;
+      if (cloudData) state.data = cloudData;
+      render();
+    },
+    render: () => render()
+  };
 
   // Boot
   loadCurrent();
