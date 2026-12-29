@@ -26,8 +26,17 @@ function attachSocketServer(httpServer) {
     return null;
   }
 
+  const { isOriginAllowed } = require('../utils/origins');
   const io = new Server(httpServer, {
-    cors: { origin: env.socketCorsOrigin, credentials: true },
+    cors: {
+      origin(origin, callback) {
+        if (!origin || isOriginAllowed(origin, env.socketAllowedOrigins)) {
+          return callback(null, true);
+        }
+        return callback(new Error('CORS_ORIGIN_NOT_ALLOWED'));
+      },
+      credentials: true
+    },
     pingTimeout: 20000,
     pingInterval: 25000
   });

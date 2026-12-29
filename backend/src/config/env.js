@@ -9,17 +9,33 @@ try {
   if (fs.existsSync(localEnv)) dotenv.config({ path: localEnv, override: true });
 } catch (_) {}
 
+const { normalizeOrigin, parseOriginList } = require('../utils/origins');
+
 const adminEmails = String(process.env.ADMIN_EMAILS || '')
   .split(',')
   .map(e => e.trim().toLowerCase())
   .filter(Boolean);
 
+const renderExternalUrl = normalizeOrigin(process.env.RENDER_EXTERNAL_URL || '');
+const allowedOrigins = parseOriginList(
+  process.env.APP_ORIGIN || 'http://localhost:3000',
+  renderExternalUrl
+);
+const socketAllowedOrigins = parseOriginList(
+  process.env.SOCKET_CORS_ORIGIN || '',
+  allowedOrigins
+);
+const primaryAppOrigin = allowedOrigins[0] || renderExternalUrl || 'http://localhost:3000';
+
 const env = {
   nodeEnv: process.env.NODE_ENV || 'development',
   isProd: process.env.NODE_ENV === 'production',
   port: Number(process.env.PORT) || 3000,
-  appOrigin: process.env.APP_ORIGIN || 'http://localhost:3000',
-  socketCorsOrigin: process.env.SOCKET_CORS_ORIGIN || process.env.APP_ORIGIN || 'http://localhost:3000',
+  renderExternalUrl,
+  appOrigin: primaryAppOrigin,
+  allowedOrigins,
+  socketCorsOrigin: socketAllowedOrigins[0] || primaryAppOrigin,
+  socketAllowedOrigins,
   databaseUrl: process.env.DATABASE_URL || '',
   sessionCookieName: process.env.SESSION_COOKIE_NAME || 'studyos_session',
   adminCookieName: process.env.ADMIN_COOKIE_NAME || 'studyos_admin_session',

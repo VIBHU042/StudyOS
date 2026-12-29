@@ -3,6 +3,7 @@ const express = require('express');
 const env = require('./config/env');
 const { apiLimiter } = require('./middleware/rateLimit');
 const { notFoundHandler, errorHandler } = require('./middleware/errorHandler');
+const { isOriginAllowed } = require('./utils/origins');
 
 const authRoutes = require('./routes/auth');
 const workspaceRoutes = require('./routes/workspaces');
@@ -15,8 +16,25 @@ const platformRoutes = require('./routes/platform');
 const supportRoutes = require('./routes/support');
 const adminPortalRoutes = require('./routes/admin');
 
+function createCsrfMiddleware({ isProd = env.isProd, allowedOrigins = env.allowedOrigins } = {}) {
+  return (req, res, next) => {
+    if (isProd && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
+      const origin = req.headers?.origin;
+      if (origin && !isOriginAllowed(origin, allowedOrigins, req)) {
+        const host = req.headers?.['x-forwarded-host'] || (typeof req.get === 'function' ? req.get('host') : '') || req.headers?.host || '';
+        console.warn(`[CSRF] Blocked cross-origin ${req.method} ${req.originalUrl || req.path || ''} — origin=${origin} host=${host}`);
+        return res.status(403).json({ error: { code: 'CSRF_FORBIDDEN', message: 'Cross-origin request blocked.' } });
+      }
+    }
+    next();
+  };
+}
+
 function createApp() {
   const app = express();
+
+  // Trust Render's reverse proxy before CORS, CSRF, cookies, rate limits, and routes
+  app.set('trust proxy', 1);
 
   // Security headers (graceful fallback if optional package unavailable)
   try {
@@ -26,7 +44,15 @@ function createApp() {
 
   try {
     const cors = require('cors');
-    app.use(cors({ origin: env.appOrigin, credentials: true }));
+    app.use(cors({
+      origin(origin, callback) {
+        if (!origin || isOriginAllowed(origin, env.allowedOrigins)) {
+          return callback(null, true);
+        }
+        return callback(null, false);
+      },
+      credentials: true
+    }));
   } catch (_) {}
 
   try {
@@ -34,7 +60,6 @@ function createApp() {
     app.use(cookieParser());
   } catch (_) {}
 
-  app.set('trust proxy', 1);
   app.use(express.json({ limit: '5mb' }));
 
   // Health checks (Render healthCheckPath uses /api/health)
@@ -44,16 +69,8 @@ function createApp() {
   app.get('/api/health', healthPayload);
   app.get('/health', healthPayload);
 
-  // CSRF defense-in-depth: reject cross-origin mutating requests in production
-  app.use('/api', (req, res, next) => {
-    if (env.isProd && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
-      const origin = req.headers.origin;
-      if (origin && origin !== env.appOrigin) {
-        return res.status(403).json({ error: { code: 'CSRF_FORBIDDEN', message: 'Cross-origin request blocked.' } });
-      }
-    }
-    next();
-  });
+  // CSRF defense-in-depth: allow configured origins, RENDER_EXTERNAL_URL, and genuine same-origin requests behind proxy
+  app.use('/api', createCsrfMiddleware());
 
   // REST API (v3 preserved + v4 social platform + v4.1 support & private admin portal)
   app.use('/api', apiLimiter);
@@ -85,4 +102,4 @@ function createApp() {
   return app;
 }
 
-module.exports = { createApp };
+module.exports = { createApp, createCsrfMiddleware };
