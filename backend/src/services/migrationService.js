@@ -9,6 +9,46 @@ function stableKey(prefix, parts) {
   return `mig:${prefix}:${hash}`;
 }
 
+function toInt(val, fallback = 0) {
+  const n = Number(val);
+  return Number.isFinite(n) ? Math.round(n) : fallback;
+}
+
+function toFloat(val, fallback = 0) {
+  const n = Number(val);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function toSafeYMD(val, fallback) {
+  if (val == null || val === '') return fallback;
+  const s = String(val).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const d = new Date(s);
+  if (!Number.isNaN(d.getTime())) return d.toISOString().slice(0, 10);
+  return fallback;
+}
+
+async function bulkInsert(tx, modelName, rows, chunkSize = 200) {
+  if (!rows.length) return 0;
+  const delegate = tx[modelName];
+  if (!delegate) return 0;
+  if (typeof delegate.createMany === 'function') {
+    let inserted = 0;
+    for (let i = 0; i < rows.length; i += chunkSize) {
+      const chunk = rows.slice(i, i + chunkSize);
+      const res = await delegate.createMany({ data: chunk, skipDuplicates: true });
+      inserted += typeof res?.count === 'number' ? res.count : chunk.length;
+    }
+    return inserted;
+  }
+  let inserted = 0;
+  for (const row of rows) {
+    await delegate.create({ data: row });
+    inserted++;
+  }
+  return inserted;
+}
+
 const V1_SUBJECT_MAP = {
   maths: { name: 'Mathematics', color: '#2563eb' },
   physics: { name: 'Physics', color: '#7c3aed' },
@@ -398,7 +438,7 @@ async function previewImport(prisma, { workspaceId, backup }) {
     const chNames = new Set(r.chapters.map(x => String(x.name || '').toLowerCase()));
     const habitNames = new Set(r.habits.map(x => String(x.name || '').toLowerCase()));
     const msKeys = new Set(r.milestones.map(x => `${x.name}|${x.targetDate}`));
-    const holidayDates = new Set(r.freezes.map(x => x.localDate));
+    const holidayDates = new Set(r.freezes.map(x => x.targetDate || x.localDate).filter(Boolean));
 
     duplicates.sessions = norm.sessions.filter(s => sIds.has(sessionClientId(s))).length;
     duplicates.tests = norm.tests.filter(t => tIds.has(testClientId(t))).length;
@@ -465,6 +505,7 @@ async function previewImport(prisma, { workspaceId, backup }) {
 async function executeImport(prisma, { workspaceId, backup, timezone = 'Asia/Kolkata', applySettings = false }) {
   const norm = normalizeBackupPayload(backup);
   const before = await getWorkspaceSnapshot(prisma, workspaceId);
+  const todayYmd = toLocalYMD(new Date(), timezone);
   const summary = {
     subjects: 0, chapters: 0, sessions: 0, tests: 0, mistakes: 0,
     habits: 0, milestones: 0, xpLedger: 0, holidays: 0, completions: 0,
@@ -472,213 +513,278 @@ async function executeImport(prisma, { workspaceId, backup, timezone = 'Asia/Kol
   };
   let insertedXpNet = 0;
 
+  // Pre-build lookup sets from snapshot so we avoid hundreds of sequential findFirst/findUnique calls over Neon latency
+  const r = before._rows;
+  const existingChapterKeys = new Set(r.chapters.map(c => `${c.subjectId}|${String(c.name || '').trim().toLowerCase()}`));
+  const existingSessionIds = new Set(r.sessions.map(x => x.clientId).filter(Boolean));
+  const existingTestIds = new Set(r.tests.map(x => x.clientId).filter(Boolean));
+  const existingMistakeIds = new Set(r.mistakes.map(x => x.clientId).filter(Boolean));
+  const existingMilestoneKeys = new Set(r.milestones.map(x => `${String(x.name || '').trim()}|${x.targetDate}`));
+  const existingXpKeys = new Set(r.xpLedger.map(x => x.idempotencyKey).filter(Boolean));
+  const existingHolidayDates = new Set(r.freezes.map(x => x.targetDate).filter(Boolean));
+  const existingHabitMap = new Map(r.habits.map(h => [String(h.name || '').trim().toLowerCase(), h]));
+
   await prisma.$transaction(async (tx) => {
     const subjectMap = new Map();
+    const validSubjectIds = new Set();
     const existingSubs = await tx.subject.findMany({ where: { workspaceId } });
-    for (const es of existingSubs) subjectMap.set(es.slug, es.id);
+    for (const es of existingSubs) {
+      subjectMap.set(es.slug, es.id);
+      validSubjectIds.add(es.id);
+    }
 
     for (let i = 0; i < norm.subjects.length; i++) {
       const s = norm.subjects[i];
       const slug = slugify(s.id || s.name);
+      if (!slug) continue;
       if (!subjectMap.has(slug)) {
         const created = await tx.subject.create({
           data: {
             workspaceId,
             slug,
             name: String(s.name || slug),
-            color: s.color || '#1f4db8',
-            dailyMinutes: Math.max(10, Number(s.dailyMinutes) || 60),
-            dailyQuestions: Math.max(0, Number(s.dailyQuestions) || 15),
+            color: String(s.color || '#1f4db8'),
+            dailyMinutes: Math.max(10, toInt(s.dailyMinutes, 60)),
+            dailyQuestions: Math.max(0, toInt(s.dailyQuestions, 15)),
             archived: !!s.archived,
-            sortOrder: i
+            sortOrder: toInt(i, 0)
           }
         });
         subjectMap.set(slug, created.id);
+        validSubjectIds.add(created.id);
         summary.subjects++;
       }
       if (s.id) subjectMap.set(String(s.id), subjectMap.get(slug));
     }
 
-    for (const ch of norm.chapters) {
-      const subId = subjectMap.get(String(ch.subjectId)) || subjectMap.get(slugify(ch.subjectId)) || existingSubs[0]?.id;
-      if (!subId) continue;
-      const exists = await tx.chapter.findFirst({ where: { workspaceId, subjectId: subId, name: ch.name } });
-      if (exists) { summary.skippedDuplicates++; continue; }
-      await tx.chapter.create({
-        data: {
-          workspaceId,
-          subjectId: subId,
-          name: String(ch.name || 'Chapter'),
-          status: ch.status || 'In Progress',
-          confidence: Math.min(5, Math.max(1, Number(ch.confidence) || 3)),
-          lectureTotalMin: Math.max(0, Math.round(Number(ch.lectureTotalMin) || 0)),
-          lastVideoTimestampSec: Math.max(0, Number(ch.lastVideoTimestampSec) || 0),
-          notes: String(ch.notes || ''),
-          resourceUrl: String(ch.url || '')
-        }
-      });
-      summary.chapters++;
-    }
+    const fallbackSubjectId = existingSubs[0]?.id || Array.from(validSubjectIds)[0] || null;
+    const resolveSubId = (rawKey, allowNull = true) => {
+      if (rawKey == null || rawKey === '' || String(rawKey).toLowerCase() === 'all') {
+        return allowNull ? null : fallbackSubjectId;
+      }
+      const id = subjectMap.get(String(rawKey)) || subjectMap.get(slugify(String(rawKey)));
+      if (id && validSubjectIds.has(id)) return id;
+      return allowNull ? null : fallbackSubjectId;
+    };
 
+    // Chapters (batched)
+    const chapterRows = [];
+    for (const ch of norm.chapters) {
+      const subId = resolveSubId(ch.subjectId, false);
+      if (!subId) continue;
+      const name = String(ch.name || 'Chapter').trim();
+      const chKey = `${subId}|${name.toLowerCase()}`;
+      if (existingChapterKeys.has(chKey)) { summary.skippedDuplicates++; continue; }
+      existingChapterKeys.add(chKey);
+      chapterRows.push({
+        workspaceId,
+        subjectId: subId,
+        name,
+        status: String(ch.status || 'In Progress'),
+        confidence: Math.min(5, Math.max(1, toInt(ch.confidence, 3))),
+        lectureTotalMin: Math.max(0, toInt(ch.lectureTotalMin, 0)),
+        lastVideoTimestampSec: Math.max(0, toInt(ch.lastVideoTimestampSec, 0)),
+        notes: String(ch.notes || ''),
+        resourceUrl: String(ch.url || '')
+      });
+    }
+    summary.chapters = await bulkInsert(tx, 'chapter', chapterRows);
+
+    // Study Sessions (batched)
+    const sessionRows = [];
     for (const s of norm.sessions) {
       const clientId = sessionClientId(s);
-      const dup = await tx.studySession.findUnique({ where: { workspaceId_clientId: { workspaceId, clientId } } });
-      if (dup) { summary.skippedDuplicates++; continue; }
-      const subId = subjectMap.get(String(s.subjectId)) || subjectMap.get(slugify(s.subjectId)) || null;
-      await tx.studySession.create({
-        data: {
-          workspaceId,
-          subjectId: subId,
-          clientId,
-          chapterName: String(s.chapter || ''),
-          localDate: s.date || toLocalYMD(new Date(), timezone),
-          activity: String(s.activity || 'Study'),
-          minutes: Math.max(0, Math.round(Number(s.minutes) || 0)),
-          durationSec: Math.max(0, Math.round((Number(s.minutes) || 0) * 60)),
-          questions: Math.max(0, Math.round(Number(s.questions) || 0)),
-          correct: Math.max(0, Math.round(Number(s.correct) || 0)),
-          lectureStartSec: s.lectureStartSec != null ? Math.max(0, Math.round(Number(s.lectureStartSec))) : null,
-          lectureEndSec: s.lectureEndSec != null ? Math.max(0, Math.round(Number(s.lectureEndSec))) : null,
-          notes: String(s.notes || ''),
-          source: 'migration'
-        }
+      if (existingSessionIds.has(clientId)) { summary.skippedDuplicates++; continue; }
+      existingSessionIds.add(clientId);
+      const mins = Math.max(0, toInt(s.minutes, 0));
+      sessionRows.push({
+        workspaceId,
+        subjectId: resolveSubId(s.subjectId, true),
+        clientId,
+        chapterName: String(s.chapter || ''),
+        localDate: toSafeYMD(s.date, todayYmd),
+        activity: String(s.activity || 'Study'),
+        minutes: mins,
+        durationSec: Math.max(0, toInt(mins * 60, 0)),
+        questions: Math.max(0, toInt(s.questions, 0)),
+        correct: Math.max(0, toInt(s.correct, 0)),
+        lectureStartSec: s.lectureStartSec != null && Number.isFinite(Number(s.lectureStartSec)) ? Math.max(0, toInt(s.lectureStartSec, 0)) : null,
+        lectureEndSec: s.lectureEndSec != null && Number.isFinite(Number(s.lectureEndSec)) ? Math.max(0, toInt(s.lectureEndSec, 0)) : null,
+        notes: String(s.notes || ''),
+        source: 'migration'
       });
-      summary.sessions++;
     }
+    summary.sessions = await bulkInsert(tx, 'studySession', sessionRows);
 
+    // Tests (batched)
+    const testRows = [];
     for (const t of norm.tests) {
       const clientId = testClientId(t);
-      const dup = await tx.test.findUnique({ where: { workspaceId_clientId: { workspaceId, clientId } } });
-      if (dup) { summary.skippedDuplicates++; continue; }
-      const subId = t.subjectId === 'all' ? null : (subjectMap.get(String(t.subjectId)) || null);
-      await tx.test.create({
-        data: {
-          workspaceId,
-          subjectId: subId,
-          clientId,
-          name: String(t.name || 'Imported Test'),
-          localDate: t.date || toLocalYMD(new Date(), timezone),
-          totalQ: Math.max(0, Math.round(Number(t.totalQ) || 0)),
-          attempted: Math.max(0, Math.round(Number(t.attempted) || 0)),
-          correct: Math.max(0, Math.round(Number(t.correct) || 0)),
-          incorrect: Math.max(0, Math.round(Number(t.incorrect) || 0)),
-          minutes: Math.max(0, Math.round(Number(t.minutes) || 0)),
-          score: Number(t.score) || 0,
-          maxScore: Number(t.maxScore) || 100,
-          notes: String(t.notes || '')
-        }
+      if (existingTestIds.has(clientId)) { summary.skippedDuplicates++; continue; }
+      existingTestIds.add(clientId);
+      testRows.push({
+        workspaceId,
+        subjectId: resolveSubId(t.subjectId, true),
+        clientId,
+        name: String(t.name || 'Imported Test'),
+        localDate: toSafeYMD(t.date, todayYmd),
+        totalQ: Math.max(0, toInt(t.totalQ, 0)),
+        attempted: Math.max(0, toInt(t.attempted, 0)),
+        correct: Math.max(0, toInt(t.correct, 0)),
+        incorrect: Math.max(0, toInt(t.incorrect, 0)),
+        minutes: Math.max(0, toInt(t.minutes, 0)),
+        score: toFloat(t.score, 0),
+        maxScore: Math.max(0, toFloat(t.maxScore, 100)),
+        notes: String(t.notes || '')
       });
-      summary.tests++;
     }
+    summary.tests = await bulkInsert(tx, 'test', testRows);
 
+    // Mistakes (batched)
+    const mistakeRows = [];
     for (const m of norm.mistakes) {
       const clientId = mistakeClientId(m);
-      const dup = await tx.mistake.findUnique({ where: { workspaceId_clientId: { workspaceId, clientId } } });
-      if (dup) { summary.skippedDuplicates++; continue; }
-      const subId = subjectMap.get(String(m.subjectId)) || null;
-      await tx.mistake.create({
-        data: {
-          workspaceId,
-          subjectId: subId,
-          clientId,
-          localDate: m.date || toLocalYMD(new Date(), timezone),
-          tag: String(m.tag || 'Conceptual'),
-          prompt: String(m.prompt || ''),
-          resolution: String(m.resolution || ''),
-          reviewed: !!m.reviewed
-        }
+      if (existingMistakeIds.has(clientId)) { summary.skippedDuplicates++; continue; }
+      existingMistakeIds.add(clientId);
+      mistakeRows.push({
+        workspaceId,
+        subjectId: resolveSubId(m.subjectId, true),
+        clientId,
+        localDate: toSafeYMD(m.date, todayYmd),
+        tag: String(m.tag || 'Conceptual'),
+        prompt: String(m.prompt || ''),
+        resolution: String(m.resolution || ''),
+        reviewed: !!m.reviewed
       });
-      summary.mistakes++;
     }
+    summary.mistakes = await bulkInsert(tx, 'mistake', mistakeRows);
 
+    // Habits + Habit Logs
     for (const h of norm.habits) {
-      const exists = await tx.habit.findFirst({ where: { workspaceId, name: h.name } });
-      const habit = exists || await tx.habit.create({
-        data: {
-          workspaceId,
-          name: String(h.name || 'Habit'),
-          target: Math.max(1, Number(h.target) || 1),
-          unit: String(h.unit || 'session')
-        }
-      });
-      if (!exists) summary.habits++;
+      const hName = String(h.name || 'Habit').trim();
+      const hKey = hName.toLowerCase();
+      let habit = existingHabitMap.get(hKey);
+      if (!habit) {
+        habit = await tx.habit.create({
+          data: {
+            workspaceId,
+            name: hName,
+            target: Math.max(1, toInt(h.target, 1)),
+            unit: String(h.unit || 'session')
+          }
+        });
+        existingHabitMap.set(hKey, habit);
+        summary.habits++;
+      }
       if (h.logs && typeof h.logs === 'object') {
         for (const [date, val] of Object.entries(h.logs)) {
+          const safeDate = toSafeYMD(date, todayYmd);
+          const safeVal = toInt(val, 0);
           await tx.habitLog.upsert({
-            where: { habitId_localDate: { habitId: habit.id, localDate: date } },
-            update: { value: Number(val) || 0 },
-            create: { habitId: habit.id, workspaceId, localDate: date, value: Number(val) || 0 }
+            where: { habitId_localDate: { habitId: habit.id, localDate: safeDate } },
+            update: { value: safeVal },
+            create: { habitId: habit.id, workspaceId, localDate: safeDate, value: safeVal }
           });
         }
       }
     }
 
+    // Milestones (batched)
+    const milestoneRows = [];
     for (const ms of norm.milestones) {
-      const exists = await tx.milestone.findFirst({ where: { workspaceId, name: ms.name, targetDate: ms.date } });
-      if (exists) { summary.skippedDuplicates++; continue; }
-      await tx.milestone.create({
-        data: {
-          workspaceId,
-          name: String(ms.name || 'Milestone'),
-          targetDate: ms.date || toLocalYMD(new Date(), timezone),
-          completed: !!ms.completed
-        }
+      const name = String(ms.name || 'Milestone').trim();
+      const targetDate = toSafeYMD(ms.date, todayYmd);
+      const msKey = `${name}|${targetDate}`;
+      if (existingMilestoneKeys.has(msKey)) { summary.skippedDuplicates++; continue; }
+      existingMilestoneKeys.add(msKey);
+      milestoneRows.push({
+        workspaceId,
+        name,
+        targetDate,
+        completed: !!ms.completed
       });
-      summary.milestones++;
     }
+    summary.milestones = await bulkInsert(tx, 'milestone', milestoneRows);
 
+    // XP Ledger (batched)
+    const xpRows = [];
     for (const e of norm.xpLedger) {
       const idemKey = xpIdemKey(workspaceId, e);
-      const dup = await tx.xpLedger.findUnique({ where: { idempotencyKey: idemKey } });
-      if (dup) { summary.skippedDuplicates++; continue; }
-      const xpVal = Math.round(Number(e.xp) || 0);
-      await tx.xpLedger.create({
-        data: {
-          workspaceId,
-          idempotencyKey: idemKey,
-          localDate: e.date || toLocalYMD(new Date(), timezone),
-          xp: xpVal,
-          type: xpVal >= 0 ? 'earn' : 'spend',
-          reason: String(e.reason || 'Migrated XP'),
-          refType: 'migration'
-        }
+      if (existingXpKeys.has(idemKey)) { summary.skippedDuplicates++; continue; }
+      existingXpKeys.add(idemKey);
+      const xpVal = toInt(e.xp, 0);
+      xpRows.push({
+        workspaceId,
+        idempotencyKey: idemKey,
+        localDate: toSafeYMD(e.date, todayYmd),
+        xp: xpVal,
+        type: xpVal >= 0 ? 'earn' : 'spend',
+        reason: String(e.reason || 'Migrated XP'),
+        refType: 'migration'
       });
       insertedXpNet += xpVal;
-      summary.xpLedger++;
     }
+    summary.xpLedger = await bulkInsert(tx, 'xpLedger', xpRows);
 
+    // Daily Completions (batched via createMany when supported, fallback to upsert)
     if (tx.dailyCompletion && norm.completions && typeof norm.completions === 'object') {
+      const completionRows = [];
+      const seenComp = new Set();
       for (const [date, map] of Object.entries(norm.completions)) {
         if (!map || typeof map !== 'object') continue;
+        const safeDate = toSafeYMD(date, null);
+        if (!safeDate) continue;
         for (const [subKey, done] of Object.entries(map)) {
           if (!done) continue;
-          const subId = subjectMap.get(String(subKey)) || subjectMap.get(slugify(subKey));
+          const subId = resolveSubId(subKey, true);
           if (!subId) continue;
-          await tx.dailyCompletion.upsert({
-            where: { workspaceId_subjectId_localDate: { workspaceId, subjectId: subId, localDate: date } },
-            update: { completed: true },
-            create: { workspaceId, subjectId: subId, localDate: date, completed: true }
-          });
-          summary.completions++;
+          const cKey = `${subId}|${safeDate}`;
+          if (seenComp.has(cKey)) continue;
+          seenComp.add(cKey);
+          completionRows.push({ workspaceId, subjectId: subId, localDate: safeDate, completed: true });
+        }
+      }
+      if (completionRows.length) {
+        if (typeof tx.dailyCompletion.createMany === 'function') {
+          summary.completions = await bulkInsert(tx, 'dailyCompletion', completionRows);
+        } else {
+          for (const row of completionRows) {
+            await tx.dailyCompletion.upsert({
+              where: { workspaceId_subjectId_localDate: { workspaceId, subjectId: row.subjectId, localDate: row.localDate } },
+              update: { completed: true },
+              create: row
+            });
+            summary.completions++;
+          }
         }
       }
     }
 
+    // StreakFreeze holidays (fixed schema fields: targetDate + status, no localDate/xpCost)
     if (tx.streakFreeze && norm.holidays.length) {
+      const holidayRows = [];
       for (const d of norm.holidays) {
-        const localDate = String(d);
-        const dup = await tx.streakFreeze.findFirst({ where: { workspaceId, localDate } });
-        if (dup) { summary.skippedDuplicates++; continue; }
-        await tx.streakFreeze.create({
-          data: { workspaceId, localDate, kind: 'holiday', xpCost: 0 }
+        const targetDate = toSafeYMD(d, null);
+        if (!targetDate) continue;
+        if (existingHolidayDates.has(targetDate)) { summary.skippedDuplicates++; continue; }
+        existingHolidayDates.add(targetDate);
+        holidayRows.push({
+          workspaceId,
+          kind: 'holiday',
+          status: 'used',
+          targetDate
         });
-        summary.holidays++;
       }
+      summary.holidays = await bulkInsert(tx, 'streakFreeze', holidayRows);
     }
+  }, { maxWait: 15000, timeout: 60000 });
 
-    if (tx.studentSettings?.upsert && (norm.v1Meta || Object.keys(norm.restDays || {}).length)) {
-      const existingSettings = tx.studentSettings.findUnique
-        ? await tx.studentSettings.findUnique({ where: { workspaceId } }).catch(() => null)
+  // Persist optional metadata & workspace settings OUTSIDE the bulk transaction
+  // so a minor settings issue never aborts PostgreSQL with 25P02.
+  if (prisma.studentSettings?.upsert && (norm.v1Meta || Object.keys(norm.restDays || {}).length)) {
+    try {
+      const existingSettings = prisma.studentSettings.findUnique
+        ? await prisma.studentSettings.findUnique({ where: { workspaceId } })
         : null;
       const mergedRest = {
         ...(existingSettings?.restDaysJson && typeof existingSettings.restDaysJson === 'object' ? existingSettings.restDaysJson : {}),
@@ -688,45 +794,49 @@ async function executeImport(prisma, { workspaceId, backup, timezone = 'Asia/Kol
         ...(existingSettings?.scheduleJson && typeof existingSettings.scheduleJson === 'object' ? existingSettings.scheduleJson : {}),
         ...(norm.v1Meta ? { v1Meta: norm.v1Meta } : {})
       };
-      await tx.studentSettings.upsert({
+      await prisma.studentSettings.upsert({
         where: { workspaceId },
         update: { restDaysJson: mergedRest, scheduleJson: mergedSched },
         create: { workspaceId, restDaysJson: mergedRest, scheduleJson: mergedSched }
-      }).catch(() => {});
+      });
+    } catch (err) {
+      console.warn('[Migration] Failed to update studentSettings metadata:', err?.code || err?.message);
     }
+  }
 
-    if (applySettings && tx.studentWorkspace?.update) {
-      await tx.studentWorkspace.update({
+  if (applySettings && prisma.studentWorkspace?.update) {
+    try {
+      await prisma.studentWorkspace.update({
         where: { id: workspaceId },
         data: {
-          dailyGoalHours: norm.dailyGoalHours,
-          markCorrect: norm.markCorrect,
-          markIncorrect: norm.markIncorrect,
-          gamificationEnabled: norm.gamificationEnabled
+          dailyGoalHours: Math.max(0.5, Math.min(24, toFloat(norm.dailyGoalHours, 6))),
+          markCorrect: toFloat(norm.markCorrect, 4),
+          markIncorrect: toFloat(norm.markIncorrect, -1),
+          gamificationEnabled: norm.gamificationEnabled !== false
         }
-      }).catch(() => {});
-      if (tx.focusTimerSettings?.upsert && Object.keys(norm.focusConfig).length) {
-        await tx.focusTimerSettings.upsert({
+      });
+    } catch (err) {
+      console.warn('[Migration] Failed to update studentWorkspace settings:', err?.code || err?.message);
+    }
+    if (prisma.focusTimerSettings?.upsert && Object.keys(norm.focusConfig || {}).length) {
+      try {
+        const fcData = {
+          focusMin: Math.max(1, Math.min(720, toInt(norm.focusConfig.focusMin, 50))),
+          breakMin: Math.max(0, Math.min(360, toInt(norm.focusConfig.breakMin, 10))),
+          rounds: Math.max(1, Math.min(12, toInt(norm.focusConfig.rounds, 3))),
+          autoStart: norm.focusConfig.autoStart !== false,
+          sound: norm.focusConfig.sound !== false
+        };
+        await prisma.focusTimerSettings.upsert({
           where: { workspaceId },
-          update: {
-            focusMin: Math.max(1, Number(norm.focusConfig.focusMin) || 50),
-            breakMin: Math.max(0, Number(norm.focusConfig.breakMin) || 10),
-            rounds: Math.max(1, Math.min(12, Number(norm.focusConfig.rounds) || 3)),
-            autoStart: norm.focusConfig.autoStart !== false,
-            sound: norm.focusConfig.sound !== false
-          },
-          create: {
-            workspaceId,
-            focusMin: Math.max(1, Number(norm.focusConfig.focusMin) || 50),
-            breakMin: Math.max(0, Number(norm.focusConfig.breakMin) || 10),
-            rounds: Math.max(1, Math.min(12, Number(norm.focusConfig.rounds) || 3)),
-            autoStart: norm.focusConfig.autoStart !== false,
-            sound: norm.focusConfig.sound !== false
-          }
-        }).catch(() => {});
+          update: fcData,
+          create: { workspaceId, ...fcData }
+        });
+      } catch (err) {
+        console.warn('[Migration] Failed to update focusTimerSettings:', err?.code || err?.message);
       }
     }
-  });
+  }
 
   const after = await getWorkspaceSnapshot(prisma, workspaceId);
   const expectedSessions = before.counts.sessions + summary.sessions;
@@ -736,7 +846,7 @@ async function executeImport(prisma, { workspaceId, backup, timezone = 'Asia/Kol
     after.counts.sessions === expectedSessions &&
     after.counts.tests === expectedTests &&
     after.xpBalance === expectedXpBalance;
-  const xpPerLevel = Math.max(50, Number(norm.xpPerLevel || 500) || 500);
+  const xpPerLevel = Math.max(50, toInt(norm.xpPerLevel, 500));
   const level = Math.max(1, Math.floor(Math.max(0, after.xpBalance) / xpPerLevel) + 1);
 
   return {

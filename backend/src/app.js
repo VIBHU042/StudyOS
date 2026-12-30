@@ -62,10 +62,10 @@ function createApp() {
     app.use(cookieParser());
   } catch (_) {}
 
-  app.use(express.json({ limit: '5mb' }));
+  app.use(express.json({ limit: '10mb' }));
 
   // Health & version checks (Render healthCheckPath uses /api/health)
-  const UI_VERSION = '4.9.1-import-fix';
+  const UI_VERSION = '4.9.2-import-500-fix';
   const healthPayload = (_req, res) => {
     res.json({ status: 'ok', service: 'studyos-v4', uiVersion: UI_VERSION, realtime: 'socket.io', time: new Date().toISOString() });
   };
