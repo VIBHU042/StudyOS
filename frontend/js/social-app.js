@@ -1292,8 +1292,18 @@ npm run dev</pre>
     if (!renderAuthGate('Messages')) return;
     setHeader('Messages', 'Friends-only direct chats & study group conversations');
     try {
-      await ensureStickersLoaded();
-      const [cr, fr] = await Promise.all([api.conversations(), api.friends().catch(() => ({ friends: [] }))]);
+      await ensureStickersLoaded().catch((err) => console.error('[DM] Failed to load stickers:', err));
+      const [cr, fr] = await Promise.all([
+        api.conversations().catch((err) => {
+          console.error('[DM] GET /api/conversations failed:', err);
+          toast(`Could not load conversations: ${err.message}`, true);
+          return { conversations: [], _failed: true };
+        }),
+        api.friends().catch((err) => {
+          console.error('[DM] GET /api/friends failed:', err);
+          return { friends: [] };
+        })
+      ]);
       S.conversations = cr.conversations || [];
       S.friendsData = fr;
       if (selectConvId) {
@@ -1304,12 +1314,19 @@ npm run dev</pre>
         if (!S.convId && S.conversations[0]) S.convId = S.conversations[0].id;
       }
       syncDmBodyClass();
-      if (S.convId) {
+      if (S.convId && !cr._failed) {
         const activeConv = S.conversations.find(c => c.id === S.convId);
         if (activeConv) activeConv.unreadCount = 0;
-        const mr = await api.conversationMessages(S.convId, { limit: 60 });
-        S.convMessages = mr.messages || [];
-        S.dmHasMore = Boolean(mr.hasMore);
+        try {
+          const mr = await api.conversationMessages(S.convId, { limit: 60 });
+          S.convMessages = mr.messages || [];
+          S.dmHasMore = Boolean(mr.hasMore);
+        } catch (err) {
+          console.error(`[DM] GET /api/conversations/${S.convId}/messages failed:`, err);
+          S.convMessages = [];
+          S.dmHasMore = false;
+          toast(`Could not load messages: ${err.message}`, true);
+        }
         rt?.emit('conv:join', { conversationId: S.convId });
         rt?.emit('conv:read', { conversationId: S.convId });
         loadDmInfoPanelData();
@@ -1320,7 +1337,8 @@ npm run dev</pre>
       }
       renderMessagesScreen();
     } catch (err) {
-      renderMain(`<div class="notice warn"><span>${esc(err.message)}</span></div>`);
+      console.error('[DM] loadMessages error:', err);
+      renderMain(`<div class="notice warn"><span>${esc(err.message || 'Could not load Messages.')}</span></div>`);
     }
   }
 
@@ -1594,13 +1612,14 @@ npm run dev</pre>
     const other = convOtherUser(active);
     const online = convIsOnline(active);
     const info = S.dmInfoData || {};
-    const stats = info.stats || info.summary || {};
-    const streak = stats.currentStreak ?? info.streak ?? null;
-    const level = stats.level ?? info.level ?? null;
-    const xp = stats.totalXp ?? info.xp ?? null;
-    const todayMin = stats.todayMinutes ?? info.todayMinutes ?? null;
+    const activity = info.activity || {};
+    const xpObj = info.xp || {};
+    const streak = activity.streak ?? info.stats?.currentStreak ?? info.streak ?? null;
+    const level = xpObj.level ?? info.stats?.level ?? info.level ?? null;
+    const xp = xpObj.balance ?? xpObj.totalXp ?? info.stats?.totalXp ?? info.xp?.total ?? null;
+    const todayMin = activity.todayStudyMinutes ?? info.stats?.todayMinutes ?? info.todayMinutes ?? null;
     const links = extractSharedLinks(S.convMessages);
-    const hasStats = streak !== null || level !== null || todayMin !== null;
+    const hasStats = streak !== null || level !== null || todayMin !== null || xp !== null;
 
     return `
       <div class="dm-info-head">

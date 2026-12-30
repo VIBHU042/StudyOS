@@ -1,6 +1,32 @@
+const fs = require('node:fs');
+const path = require('node:path');
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
 const { listConversationsForUser, markConversationRead } = require('../backend/src/services/messagingService');
+
+function parsePrismaModelFields(schemaPath) {
+  const src = fs.readFileSync(schemaPath, 'utf8');
+  const models = {};
+  let current = null;
+  for (const rawLine of src.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    const modelMatch = line.match(/^model\s+(\w+)\s*\{/);
+    if (modelMatch) {
+      current = modelMatch[1];
+      models[current] = new Set();
+      continue;
+    }
+    if (!current) continue;
+    if (line === '}') {
+      current = null;
+      continue;
+    }
+    if (!line || line.startsWith('//') || line.startsWith('@@')) continue;
+    const fieldMatch = line.match(/^(\w+)\s+/);
+    if (fieldMatch) models[current].add(fieldMatch[1]);
+  }
+  return models;
+}
 
 function makeMockDmPrisma() {
   const t0 = new Date('2026-12-30T01:00:00Z');
@@ -12,26 +38,34 @@ function makeMockDmPrisma() {
     id: 'u_a', name: 'Aarav', username: 'aarav', studyOsId: 'SOS-AAA111',
     isOnline: true, lastSeenAt: t3,
     profile: { displayName: 'Aarav', targetYear: '2027', examTrackIds: ['jee_main_adv'] },
-    privacy: { profileVisibility: 'friends', showExamTargets: true }
+    privacySettings: { profileVisibility: 'friends', showExamTargets: true }
   };
   const userB = {
     id: 'u_b', name: 'Bhavna', username: 'bhavna', studyOsId: 'SOS-BBB222',
     isOnline: true, lastSeenAt: t3,
     profile: { displayName: 'Bhavna', targetYear: '2027', examTrackIds: ['neet'] },
-    privacy: { profileVisibility: 'friends', showExamTargets: false }
+    privacySettings: { profileVisibility: 'friends', showExamTargets: false }
   };
   const userC = {
     id: 'u_c', name: 'Chetan', username: 'chetan', studyOsId: 'SOS-CCC333',
     isOnline: true, lastSeenAt: t3,
-    profile: { displayName: 'Chetan', targetYear: '2028', examTrackIds: ['gate'] },
-    privacy: { profileVisibility: 'private', showExamTargets: false }
+    profile: null,
+    privacySettings: { profileVisibility: 'private', showExamTargets: false }
+  };
+  const userD = {
+    id: 'u_d', name: 'Divya', username: null, studyOsId: null,
+    isOnline: false, lastSeenAt: null,
+    profile: null,
+    privacySettings: null
   };
 
   const members = [
     { id: 'm1', conversationId: 'c1', userId: 'u_a', role: 'member', lastReadAt: t0, joinedAt: t0, user: userA },
     { id: 'm2', conversationId: 'c1', userId: 'u_b', role: 'member', lastReadAt: t0, joinedAt: t0, user: userB },
     { id: 'm3', conversationId: 'c2', userId: 'u_a', role: 'member', lastReadAt: t1, joinedAt: t0, user: userA },
-    { id: 'm4', conversationId: 'c2', userId: 'u_c', role: 'member', lastReadAt: t0, joinedAt: t0, user: userC }
+    { id: 'm4', conversationId: 'c2', userId: 'u_c', role: 'member', lastReadAt: t0, joinedAt: t0, user: userC },
+    { id: 'm5', conversationId: 'c3', userId: 'u_a', role: 'member', lastReadAt: null, joinedAt: t0, user: userA },
+    { id: 'm6', conversationId: 'c3', userId: 'u_d', role: 'member', lastReadAt: null, joinedAt: t0, user: userD }
   ];
 
   const messages = [
@@ -43,21 +77,34 @@ function makeMockDmPrisma() {
 
   const conversations = [
     { id: 'c1', type: 'direct', name: '', icon: 'message', ownerId: 'u_a', createdAt: t0, updatedAt: t3 },
-    { id: 'c2', type: 'direct', name: '', icon: 'message', ownerId: 'u_a', createdAt: t0, updatedAt: t1 }
+    { id: 'c2', type: 'direct', name: '', icon: 'message', ownerId: 'u_a', createdAt: t0, updatedAt: t1 },
+    { id: 'c3', type: 'direct', name: '', icon: 'message', ownerId: 'u_a', createdAt: t0, updatedAt: t0 }
   ];
 
   return {
     conversation: {
-      findMany: async ({ where }) => conversations
-        .filter(c => members.some(m => m.conversationId === c.id && m.userId === where.members.some.userId))
-        .map(c => ({
-          ...c,
-          members: members.filter(m => m.conversationId === c.id),
-          messages: messages
-            .filter(msg => msg.conversationId === c.id && !msg.deletedAt)
-            .sort((a, b) => b.createdAt - a.createdAt)
-            .slice(0, 1)
-        })),
+      findMany: async ({ where, include }) => {
+        // Guard against unknown Prisma select fields (like `privacy` instead of `privacySettings`)
+        const userSelect = include?.members?.include?.user?.select;
+        if (userSelect) {
+          const schemaModels = parsePrismaModelFields(path.resolve(__dirname, '../prisma/schema.prisma'));
+          for (const field of Object.keys(userSelect)) {
+            if (!schemaModels.User.has(field)) {
+              throw new Error(`PrismaClientValidationError: Unknown field \`${field}\` for select statement on model \`User\`.`);
+            }
+          }
+        }
+        return conversations
+          .filter(c => members.some(m => m.conversationId === c.id && m.userId === where.members.some.userId))
+          .map(c => ({
+            ...c,
+            members: members.filter(m => m.conversationId === c.id),
+            messages: messages
+              .filter(msg => msg.conversationId === c.id && !msg.deletedAt)
+              .sort((a, b) => b.createdAt - a.createdAt)
+              .slice(0, 1)
+          }));
+      },
       findUnique: async ({ where }) => {
         const c = conversations.find(x => x.id === where.id);
         if (!c) return null;
@@ -90,11 +137,33 @@ function makeMockDmPrisma() {
   };
 }
 
-describe('DM Conversations Enrichment & Read State', () => {
-  it('enriches lastMessage, counts only unread non-deleted incoming messages, and respects privacy', async () => {
+describe('DM Conversations Schema Integrity, Enrichment & Read State', () => {
+  it('verifies every model field and relation queried by messagingService.js exists in prisma/schema.prisma', () => {
+    const models = parsePrismaModelFields(path.resolve(__dirname, '../prisma/schema.prisma'));
+    const required = {
+      User: ['id', 'name', 'username', 'studyOsId', 'isOnline', 'lastSeenAt', 'profile', 'privacySettings'],
+      UserProfile: ['displayName', 'avatarUrl', 'avatarFrame', 'bio', 'examTrackIds', 'targetYear'],
+      PrivacySettings: ['profileVisibility', 'showExamTargets', 'showStudyHours', 'showXpLevel'],
+      Conversation: ['id', 'type', 'name', 'icon', 'ownerId', 'createdAt', 'updatedAt', 'members', 'messages'],
+      ConversationMember: ['id', 'conversationId', 'userId', 'role', 'lastReadAt', 'joinedAt', 'user'],
+      Message: ['id', 'conversationId', 'senderId', 'body', 'stickerId', 'deletedAt', 'createdAt', 'sticker'],
+      Sticker: ['id', 'label']
+    };
+    for (const [modelName, fields] of Object.entries(required)) {
+      assert.ok(models[modelName], `Missing model ${modelName} in schema.prisma`);
+      for (const f of fields) {
+        assert.ok(models[modelName].has(f), `Unknown field ${modelName}.${f} in schema.prisma`);
+      }
+    }
+    // Ensure messagingService.js never selects `privacy: true` again
+    const svcSrc = fs.readFileSync(path.resolve(__dirname, '../backend/src/services/messagingService.js'), 'utf8');
+    assert.ok(!/\bprivacy\s*:\s*true/.test(svcSrc), 'messagingService.js must use privacySettings, not privacy');
+  });
+
+  it('enriches lastMessage, counts only unread non-deleted incoming messages, and respects privacySettings', async () => {
     const prisma = makeMockDmPrisma();
     const list = await listConversationsForUser(prisma, 'u_a');
-    assert.equal(list.length, 2);
+    assert.equal(list.length, 3);
 
     const c1 = list.find(c => c.id === 'c1');
     assert.equal(c1.lastMessage.body, 'Almost!');
@@ -106,6 +175,14 @@ describe('DM Conversations Enrichment & Read State', () => {
     assert.equal(c2.otherUser.isOnline, false); // profileVisibility: 'private' hides online status
     assert.equal(c2.otherUser.lastSeenAt, null);
     assert.equal(c2.unreadCount, 0);
+
+    // Null-relation edge cases: profile=null, privacySettings=null, lastReadAt=null, messages=[]
+    const c3 = list.find(c => c.id === 'c3');
+    assert.equal(c3.lastMessage, null);
+    assert.equal(c3.unreadCount, 0);
+    assert.equal(c3.otherUser.profile, null);
+    assert.equal(c3.otherUser.studySummary, null);
+    assert.equal(c3.otherUser.isOnline, false);
   });
 
   it('clears unreadCount when markConversationRead is called and blocks non-members', async () => {

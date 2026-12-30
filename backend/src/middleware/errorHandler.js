@@ -29,7 +29,12 @@ function errorHandler(err, req, res, _next) {
       error: { code: 'NOT_FOUND', message: 'Requested record was not found.' }
     });
   }
-  console.error('[API Error]', err);
+  console.error(`[API Error] ${req.method} ${req.originalUrl || req.path}`, {
+    name: err?.name,
+    code: err?.code,
+    message: err?.message,
+    meta: err?.meta
+  }, err);
   res.status(500).json({
     error: { code: 'INTERNAL_ERROR', message: 'An unexpected server error occurred.' }
   });

@@ -198,8 +198,13 @@ router.get('/rooms/:roomId/messages', requireAuth, asyncHandler(async (req, res)
 // DIRECT & GROUP MESSAGES + STICKERS
 // ============================================================
 router.get('/conversations', requireAuth, asyncHandler(async (req, res) => {
-  const conversations = await msgService.listConversationsForUser(getPrisma(), req.user.id);
-  res.json({ conversations });
+  try {
+    const conversations = await msgService.listConversationsForUser(getPrisma(), req.user.id);
+    res.json({ conversations });
+  } catch (err) {
+    console.error('[DM] GET /conversations failed:', err?.name, err?.code, err?.message);
+    throw err;
+  }
 }));
 
 router.post('/conversations/direct', requireAuth, asyncHandler(async (req, res) => {
@@ -213,38 +218,48 @@ router.post('/conversations/group', requireAuth, asyncHandler(async (req, res) =
 }));
 
 router.get('/conversations/:conversationId/messages', requireAuth, asyncHandler(async (req, res) => {
-  const prisma = getPrisma();
-  await msgService.assertConversationAccess(prisma, req.params.conversationId, req.user.id);
-  const take = Math.min(100, Math.max(10, Number(req.query.limit) || 60));
-  const beforeRaw = req.query.before ? new Date(String(req.query.before)) : null;
-  const where = {
-    conversationId: req.params.conversationId,
-    deletedAt: null,
-    ...(beforeRaw && !Number.isNaN(beforeRaw.getTime()) ? { createdAt: { lt: beforeRaw } } : {})
-  };
-  const rawMessages = await prisma.message.findMany({
-    where,
-    include: { sender: { select: { id: true, name: true, username: true, studyOsId: true, profile: true } }, sticker: true, reactions: true },
-    orderBy: { createdAt: 'desc' },
-    take: take + 1
-  });
-  const hasMore = rawMessages.length > take;
-  const messages = (hasMore ? rawMessages.slice(0, take) : rawMessages).reverse();
+  try {
+    const prisma = getPrisma();
+    await msgService.assertConversationAccess(prisma, req.params.conversationId, req.user.id);
+    const take = Math.min(100, Math.max(10, Number(req.query.limit) || 60));
+    const beforeRaw = req.query.before ? new Date(String(req.query.before)) : null;
+    const where = {
+      conversationId: req.params.conversationId,
+      deletedAt: null,
+      ...(beforeRaw && !Number.isNaN(beforeRaw.getTime()) ? { createdAt: { lt: beforeRaw } } : {})
+    };
+    const rawMessages = await prisma.message.findMany({
+      where,
+      include: { sender: { select: { id: true, name: true, username: true, studyOsId: true, profile: true } }, sticker: true, reactions: true },
+      orderBy: { createdAt: 'desc' },
+      take: take + 1
+    });
+    const hasMore = rawMessages.length > take;
+    const messages = (hasMore ? rawMessages.slice(0, take) : rawMessages).reverse();
 
-  if (!beforeRaw) {
-    await msgService.markConversationRead(prisma, { conversationId: req.params.conversationId, userId: req.user.id }).catch(() => {});
+    if (!beforeRaw) {
+      await msgService.markConversationRead(prisma, { conversationId: req.params.conversationId, userId: req.user.id }).catch(() => {});
+    }
+    res.json({ messages, hasMore });
+  } catch (err) {
+    console.error('[DM] GET /conversations/:id/messages failed:', err?.name, err?.code, err?.message);
+    throw err;
   }
-  res.json({ messages, hasMore });
 }));
 
 const markReadHandler = asyncHandler(async (req, res) => {
-  const result = await msgService.markConversationRead(getPrisma(), {
-    conversationId: req.params.conversationId,
-    userId: req.user.id
-  });
-  const io = req.app.get('io');
-  if (io) io.to(`conv:${req.params.conversationId}`).emit('conv:read', result);
-  res.json(result);
+  try {
+    const result = await msgService.markConversationRead(getPrisma(), {
+      conversationId: req.params.conversationId,
+      userId: req.user.id
+    });
+    const io = req.app.get('io');
+    if (io) io.to(`conv:${req.params.conversationId}`).emit('conv:read', result);
+    res.json(result);
+  } catch (err) {
+    console.error('[DM] markConversationRead failed:', err?.name, err?.code, err?.message);
+    throw err;
+  }
 });
 router.post('/conversations/:conversationId/read', requireAuth, markReadHandler);
 router.patch('/conversations/:conversationId/read', requireAuth, markReadHandler);

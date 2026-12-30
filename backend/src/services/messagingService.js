@@ -135,7 +135,7 @@ async function markConversationRead(prisma, { conversationId, userId }) {
 
 function buildPublicStudySummary(user) {
   if (!user) return null;
-  const priv = user.privacy || {};
+  const priv = user.privacySettings || {};
   const out = {};
   if (priv.showExamTargets !== false && user.profile?.targetYear) {
     out.targetYear = user.profile.targetYear;
@@ -161,7 +161,7 @@ async function listConversationsForUser(prisma, userId) {
               isOnline: true,
               lastSeenAt: true,
               profile: true,
-              privacy: true
+              privacySettings: true
             }
           }
         }
@@ -177,21 +177,27 @@ async function listConversationsForUser(prisma, userId) {
   });
 
   const enriched = await Promise.all(conversations.map(async (conv) => {
-    const myMember = (conv.members || []).find(m => m.userId === userId);
+    const members = Array.isArray(conv.members) ? conv.members : [];
+    const myMember = members.find(m => m.userId === userId) || null;
     const otherMember = conv.type === 'direct'
-      ? (conv.members || []).find(m => m.userId !== userId) || null
+      ? members.find(m => m.userId !== userId) || null
       : null;
 
     let unreadCount = 0;
     if (prisma.message?.count && myMember?.lastReadAt) {
-      unreadCount = await prisma.message.count({
-        where: {
-          conversationId: conv.id,
-          deletedAt: null,
-          senderId: { not: userId },
-          createdAt: { gt: myMember.lastReadAt }
-        }
-      }).catch(() => 0);
+      try {
+        unreadCount = await prisma.message.count({
+          where: {
+            conversationId: conv.id,
+            deletedAt: null,
+            senderId: { not: userId },
+            createdAt: { gt: myMember.lastReadAt }
+          }
+        });
+      } catch (err) {
+        console.error('[DM] Failed to compute unread count for conv', conv.id, err?.message || err);
+        unreadCount = 0;
+      }
     }
 
     const latest = Array.isArray(conv.messages) && conv.messages[0] ? conv.messages[0] : null;
@@ -204,26 +210,26 @@ async function listConversationsForUser(prisma, userId) {
       createdAt: latest.createdAt
     } : null;
 
-    // Strip raw privacy object; expose only safe fields
-    const safeMembers = (conv.members || []).map((m) => {
+    // Strip raw privacySettings object; expose only safe fields
+    const safeMembers = members.map((m) => {
       const u = m.user;
       if (!u) return m;
-      const isPrivate = u.privacy?.profileVisibility === 'private';
+      const isPrivate = u.privacySettings?.profileVisibility === 'private';
       const studySummary = buildPublicStudySummary(u);
       return {
         id: m.id,
         conversationId: m.conversationId,
         userId: m.userId,
         role: m.role,
-        lastReadAt: m.lastReadAt,
-        joinedAt: m.joinedAt,
+        lastReadAt: m.lastReadAt || null,
+        joinedAt: m.joinedAt || null,
         user: {
           id: u.id,
-          name: u.name,
-          username: u.username,
-          studyOsId: u.studyOsId,
+          name: u.name || 'StudyOS User',
+          username: u.username || null,
+          studyOsId: u.studyOsId || null,
           isOnline: isPrivate ? false : Boolean(u.isOnline),
-          lastSeenAt: isPrivate ? null : u.lastSeenAt,
+          lastSeenAt: isPrivate ? null : (u.lastSeenAt || null),
           profile: u.profile || null,
           studySummary
         }
