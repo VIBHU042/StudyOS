@@ -135,6 +135,26 @@ window.StudyViews = (function () {
           </div>
         </section>
 
+        ${(() => {
+          const fb = window.StudyFocusBlocker;
+          if (!fb || !fb.getConfig) return '';
+          const cfg = fb.getConfig();
+          const activeNow = fb.isActive && fb.isActive();
+          const label = activeNow ? 'Focus Shield: ACTIVE' : (cfg.enabled ? 'Focus Shield: ON' : 'Focus Shield: OFF');
+          const subText = activeNow ? 'Distracting apps & sites are blocked' : (cfg.enabled ? 'Auto-blocks when Focus Timer starts' : 'Tap to set up app & site blocking');
+          return `
+            <button type="button" class="card regain-shield-strip" data-action="open-settings-tab" data-tab="blocker">
+              <span class="row" style="gap:10px;min-width:0">
+                <span class="regain-shield-dot ${activeNow ? 'active' : (cfg.enabled ? 'armed' : '')}"></span>
+                <span style="text-align:left;min-width:0">
+                  <strong style="display:block;font-size:13.5px">${label}</strong>
+                  <small style="color:var(--text-muted);font-size:12px">${subText}</small>
+                </span>
+              </span>
+              <span class="badge ${activeNow || cfg.enabled ? 'badge-ok' : ''}">${activeNow ? 'Shielded' : (cfg.enabled ? 'Armed' : 'Setup →')}</span>
+            </button>`;
+        })()}
+
         ${!hideQuickStart ? `
           <section class="ux-quickstart" aria-label="Quick start guide">
             <div class="between" style="gap:8px;margin-bottom:10px">
@@ -182,14 +202,20 @@ window.StudyViews = (function () {
                     </button>
                     <span class="subject-dot" style="background:${esc(sub.color)}"></span>
                     <div style="min-width:0;flex:1">
-                      <div class="item-title ${done ? 'done' : ''}">${esc(sub.name)}</div>
+                      <div class="row" style="gap:4px">
+                        <span class="item-title ${done ? 'done' : ''}">${esc(sub.name)}</span>
+                        <button type="button" class="btn btn-ghost btn-icon btn-sm" style="width:24px;height:24px;padding:2px" data-action="edit-subject" data-id="${esc(sub.id)}" title="Edit daily target" aria-label="Edit ${esc(sub.name)} target">${I('edit')}</button>
+                      </div>
                       <div class="item-meta mono">${S.hm(subMin)} / ${S.hm(sub.dailyMinutes)} target</div>
                       <div class="progress ${subPct >= 100 ? 'ok' : ''}" style="margin-top:6px;max-width:260px">
                         <span style="width:${subPct}%"></span>
                       </div>
                     </div>
                   </div>
-                  <button class="btn btn-sm" data-action="open-log-session" data-subject="${esc(sub.id)}">${I('plus')} Log</button>
+                  <div class="row" style="gap:6px">
+                    <button class="btn btn-sm" data-action="start-focus-subject" data-subject="${esc(sub.id)}" title="Start Focus Timer">${I('play')} Start</button>
+                    <button class="btn btn-sm" data-action="open-log-session" data-subject="${esc(sub.id)}">${I('plus')} Log</button>
+                  </div>
                 </div>`;
             }).join('')}
           </div>
@@ -400,9 +426,16 @@ window.StudyViews = (function () {
                     <span class="subject-dot" style="background:${esc(sub.color)}"></span>
                     <strong style="font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(sub.name)}</strong>
                   </div>
-                  <button class="btn btn-ghost btn-icon btn-sm" data-action="toggle-archive-subject" data-id="${esc(sub.id)}" title="Archive subject" aria-label="Archive ${esc(sub.name)}">${I('x')}</button>
+                  <div class="row" style="gap:4px">
+                    <button class="btn btn-ghost btn-icon btn-sm" data-action="edit-subject" data-id="${esc(sub.id)}" title="Edit daily target" aria-label="Edit ${esc(sub.name)}">${I('edit')}</button>
+                    <button class="btn btn-ghost btn-icon btn-sm" data-action="toggle-archive-subject" data-id="${esc(sub.id)}" title="Archive subject" aria-label="Archive ${esc(sub.name)}">${I('x')}</button>
+                  </div>
                 </div>
-                <div class="grid-2" style="gap:8px;margin-bottom:12px">
+                <div class="grid-3" style="gap:8px;margin-bottom:12px">
+                  <div>
+                    <div style="font-size:11px;color:var(--text-muted)">Daily Target</div>
+                    <div class="mono" style="font-size:15px;font-weight:650">${S.hm(sub.dailyMinutes || 60)}</div>
+                  </div>
                   <div>
                     <div style="font-size:11px;color:var(--text-muted)">Total Time</div>
                     <div class="mono" style="font-size:15px;font-weight:650">${S.hm(st.minutes)}</div>
@@ -528,9 +561,11 @@ window.StudyViews = (function () {
     const ringColor = phase === 'break' ? 'var(--ok)' : (timer.running ? 'var(--accent)' : 'var(--border-strong)');
 
     const presets = [
-      { f: 25, b: 5, r: 4, label: '25 / 5' },
-      { f: 50, b: 10, r: 3, label: '50 / 10' },
-      { f: 90, b: 20, r: 2, label: '90 / 20' },
+      { f: 25, b: 5, r: 4, label: '25m' },
+      { f: 45, b: 10, r: 3, label: '45m' },
+      { f: 60, b: 10, r: 3, label: '60m' },
+      { f: 90, b: 20, r: 2, label: '90m' },
+      { f: 120, b: 20, r: 2, label: '120m' },
       { f: 180, b: 60, r: 2, label: '3h / 1h' }
     ];
 
@@ -1230,6 +1265,28 @@ window.StudyViews = (function () {
         <div class="row-wrap" style="gap:8px;margin-top:16px">
           <button type="button" class="btn btn-sm" data-action="go" data-view="focus">Customize Focus Timer →</button>
         </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Subject Daily Targets</h2>
+            <p class="card-subtitle">Freely set daily target minutes (15m to 600m) for every subject — no locked 2-hour limit.</p>
+          </div>
+        </div>
+        <div class="list">
+          ${(data.subjects || []).filter(s => !s.archived).map(sub => `
+            <div class="list-item">
+              <div class="row" style="gap:8px;min-width:0">
+                <span class="subject-dot" style="background:${esc(sub.color)}"></span>
+                <span class="item-title">${esc(sub.name)}</span>
+              </div>
+              <div class="row" style="gap:6px">
+                <input class="input mono" type="number" min="15" max="600" step="5" value="${Math.max(15, Number(sub.dailyMinutes) || 60)}" data-action="update-subject-target" data-id="${esc(sub.id)}" style="width:92px" aria-label="${esc(sub.name)} daily target minutes">
+                <span style="font-size:12px;color:var(--text-muted)">min</span>
+              </div>
+            </div>`).join('')}
+        </div>
       </div>`;
 
     const backupPane = `
@@ -1237,11 +1294,12 @@ window.StudyViews = (function () {
         <div class="card-header">
           <div>
             <h2 class="card-title">Backup &amp; Import</h2>
-            <p class="card-subtitle">Export your data anytime, or import a <strong>StudyOS v1</strong> (<code>studyos-backup-*.json</code>) or v2 backup directly into PostgreSQL with preview &amp; duplicate protection.</p>
+            <p class="card-subtitle">Export your data anytime, convert an old <strong>StudyOS v1</strong> backup (<code>BACKUP.json</code>) to v4 format locally in your browser, or import directly into PostgreSQL with duplicate protection.</p>
           </div>
         </div>
         <div class="row-wrap" style="gap:8px">
           <button class="btn btn-primary" data-bridge="open-migration">${I('upload')} Import StudyOS Backup (.json)</button>
+          <button class="btn" data-converter="open">${I('refresh')} Convert Old v1 Backup → v4 JSON</button>
           <button class="btn" data-action="export-data">${I('download')} Export Student JSON</button>
           <label class="btn" style="cursor:pointer" title="Local offline import">
             ${I('upload')} Offline Import

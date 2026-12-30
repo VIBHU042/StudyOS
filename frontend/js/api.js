@@ -197,6 +197,16 @@ window.StudyAPI = (function () {
 
     // v4.6 Cross-Device Live Focus Timer Sync
     getActiveFocusTimer: () => request('/focus/timer'),
-    updateActiveFocusTimer: (body) => request('/focus/timer', { method: 'PUT', body })
+    updateActiveFocusTimer: (body) => request('/focus/timer', { method: 'PUT', body }),
+
+    // v4.7 Motivation Community Feed
+    motivationList: ({ filter = 'latest', tag = '', limit = 20, offset = 0 } = {}) => {
+      const q = new URLSearchParams({ filter, limit: String(limit), offset: String(offset) });
+      if (tag) q.set('tag', tag);
+      return request(`/motivation?${q.toString()}`);
+    },
+    motivationCreate: (body) => request('/motivation', { method: 'POST', body }),
+    motivationToggleLike: (postId) => request(`/motivation/${postId}/like`, { method: 'POST' }),
+    motivationDelete: (postId) => request(`/motivation/${postId}`, { method: 'DELETE' })
   };
 })();

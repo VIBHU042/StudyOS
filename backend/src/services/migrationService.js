@@ -148,8 +148,8 @@ function normalizeBackupPayload(raw) {
         const noteParts = [];
         if (t.reportType) noteParts.push(`Type: ${t.reportType}`);
         if (t.unanswered != null) noteParts.push(`Unanswered: ${t.unanswered}`);
-        if (t.drawingScores && typeof t.drawingScores === 'object') {
-          noteParts.push(`Drawing: ${JSON.stringify(t.drawingScores)}`);
+        if (t.drawingScores) {
+          noteParts.push(`Drawing: ${typeof t.drawingScores === 'string' ? t.drawingScores : JSON.stringify(t.drawingScores)}`);
         }
         if (t.notes) noteParts.push(String(t.notes));
         return {
@@ -270,6 +270,7 @@ function normalizeBackupPayload(raw) {
     streakRestore: v1.streakRestore !== undefined ? v1.streakRestore : undefined,
     storeLog: Array.isArray(v1.store?.log) ? v1.store.log : undefined,
     frenchSessions: Array.isArray(v1.frenchSessions) ? v1.frenchSessions : undefined,
+    boardChapters: v1.boardChapters && typeof v1.boardChapters === 'object' ? v1.boardChapters : undefined,
     theme: v1.theme !== undefined ? v1.theme : undefined,
     legacyRec: v1.rec && typeof v1.rec === 'object' ? v1.rec : undefined
   };

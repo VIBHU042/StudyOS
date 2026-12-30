@@ -327,6 +327,54 @@
     });
   }
 
+  function openEditSubjectModal(subId) {
+    const sub = state.data.subjects.find(s => s.id === subId);
+    if (!sub) return;
+    openModal(
+      `Edit Subject — ${sub.name}`,
+      `<form id="edit-sub-form" class="form-grid">
+        <div class="field full">
+          <label for="es-name">Subject Name</label>
+          <input id="es-name" name="name" class="input" value="${V.esc(sub.name)}" required>
+        </div>
+        <div class="field">
+          <label for="es-min">Daily Target (mins)</label>
+          <input id="es-min" name="dailyMinutes" type="number" min="15" max="600" class="input mono" value="${Math.max(15, Number(sub.dailyMinutes) || 60)}" required>
+          <div class="ux-preset-row">
+            ${[30, 45, 60, 90, 120, 180].map(m => `<button type="button" class="ux-preset-btn" data-action="preset-sub-min" data-min="${m}">${m}m</button>`).join('')}
+          </div>
+        </div>
+        <div class="field">
+          <label for="es-q">Daily Questions</label>
+          <input id="es-q" name="dailyQuestions" type="number" min="0" max="500" class="input mono" value="${Math.max(0, Number(sub.dailyQuestions) || 0)}">
+        </div>
+        <div class="field full">
+          <label for="es-color">Indicator Color</label>
+          <select id="es-color" name="color" class="select">
+            ${T.SUBJECT_COLORS.map((hex, i) => `<option value="${hex}" ${sub.color === hex ? 'selected' : ''}>Color ${i + 1} (${hex})</option>`).join('')}
+          </select>
+        </div>
+      </form>`,
+      `<button class="btn" data-action="close-modal">Cancel</button>
+       <button class="btn btn-primary" type="submit" form="edit-sub-form">Save Target</button>`
+    );
+    document.getElementById('edit-sub-form').addEventListener('submit', e => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const nextName = String(fd.get('name') || sub.name).trim();
+      const nextMin = Math.max(5, Math.min(720, Math.round(Number(fd.get('dailyMinutes')) || 60)));
+      const nextQ = Math.max(0, Math.min(500, Math.round(Number(fd.get('dailyQuestions')) || 0)));
+      sub.name = nextName || sub.name;
+      sub.dailyMinutes = nextMin;
+      sub.dailyQuestions = nextQ;
+      sub.color = fd.get('color') || sub.color;
+      persist();
+      closeModal();
+      render();
+      toast(`Updated ${sub.name} target to ${S.hm(nextMin)}`);
+    });
+  }
+
   function openAddChapterModal() {
     const activeSubs = state.data.subjects.filter(s => !s.archived);
     openModal(
@@ -1104,6 +1152,22 @@
     }
     if (act === 'open-log-session') return openLogSessionModal(target.dataset.date, target.dataset.subject);
     if (act === 'open-add-subject') return openAddSubjectModal();
+    if (act === 'edit-subject') return openEditSubjectModal(target.dataset.id);
+    if (act === 'preset-sub-min') {
+      const inp = document.getElementById('es-min');
+      if (inp) inp.value = String(Number(target.dataset.min) || 60);
+      target.parentElement?.querySelectorAll('.ux-preset-btn').forEach(b => b.classList.toggle('active', b === target));
+      return;
+    }
+    if (act === 'start-focus-subject') {
+      const sid = target.dataset.subject;
+      if (sid) state.timer.subjectId = sid;
+      state.view = 'focus';
+      document.body.classList.remove('nav-open');
+      render();
+      window.scrollTo({ top: 0, behavior: 'instant' });
+      return;
+    }
     if (act === 'open-add-chapter') return openAddChapterModal();
     if (act === 'open-add-test') return openAddTestModal();
     if (act === 'open-add-mistake') return openAddMistakeModal();
@@ -1391,6 +1455,14 @@
     if (act === 'update-daily-goal') {
       state.data.dailyGoalHours = Math.max(0.5, Math.min(18, Number(t.value) || 6));
       persist(); toast('Daily goal updated');
+    }
+    if (act === 'update-subject-target') {
+      const sub = state.data.subjects.find(s => s.id === t.dataset.id);
+      if (sub) {
+        sub.dailyMinutes = Math.max(15, Math.min(600, Math.round(Number(t.value) || 60)));
+        persist();
+        toast(`${sub.name} target set to ${S.hm(sub.dailyMinutes)}`);
+      }
     }
     if (act === 'update-mark-correct') { state.data.marking.correct = Number(t.value) || 1; persist(); }
     if (act === 'update-mark-incorrect') { state.data.marking.incorrect = Number(t.value) || 0; persist(); }

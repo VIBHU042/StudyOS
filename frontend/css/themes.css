@@ -1630,3 +1630,81 @@ button.ux-pill-stat:hover {
   .ux-settings-tab { min-height: 40px; }
 }
 
+/* =====================================================================
+   StudyOS v4.7 — Regain Focus Shield Strip & Motivation Community Wall
+   ===================================================================== */
+
+.regain-shield-strip {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 16px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+  transition: border-color 140ms ease, background 140ms ease;
+}
+
+.regain-shield-strip:hover {
+  border-color: var(--accent);
+}
+
+.regain-shield-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.regain-shield-dot.armed {
+  background: var(--accent);
+}
+
+.regain-shield-dot.active {
+  background: #22c55e;
+  box-shadow: 0 0 0 4px rgba(34, 197, 94, 0.2);
+}
+
+.mot-feed-wrap {
+  max-width: 720px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.mot-composer-card,
+.mot-post-card {
+  padding: 16px 18px;
+  border-radius: 16px;
+}
+
+.mot-author-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  padding: 0;
+  cursor: pointer;
+  min-width: 0;
+}
+
+.mot-author-btn:hover strong {
+  color: var(--accent);
+}
+
+.mot-post-body {
+  margin: 0;
+  font-size: 14.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--text);
+}
+
+

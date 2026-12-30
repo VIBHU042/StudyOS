@@ -133,6 +133,7 @@
     wrap.innerHTML = `
       <div class="nav-section-label">Social</div>
       <div class="nav-list">
+        <button class="nav-btn" data-mot-open="1"><span>Motivation</span></button>
         <button class="nav-btn" data-social="open" data-view="rooms"><span>Study Rooms</span></button>
         <button class="nav-btn" data-social="open" data-view="messages"><span>Messages</span></button>
         <button class="nav-btn" data-social="open" data-view="friends"><span>Friends</span></button>

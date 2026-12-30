@@ -38,6 +38,7 @@
           <div class="ux-sheet-group">
             <div class="ux-sheet-label">Social &amp; More</div>
             <div class="ux-sheet-grid">
+              <button type="button" class="ux-tile" data-menu-mot="1">Motivation</button>
               <button type="button" class="ux-tile" data-menu-social="friends">Friends</button>
               <button type="button" class="ux-tile" data-menu-social="rankings">Leaderboard</button>
               <button type="button" class="ux-tile" data-menu-social="events">Store &amp; Events</button>
@@ -94,6 +95,12 @@
         const navBtn = document.querySelector(`#sidebar-nav [data-action="go"][data-view="${view}"]`);
         if (navBtn) navBtn.click();
         syncActiveTab(view);
+        return;
+      }
+      const mMot = e.target.closest('[data-menu-mot]');
+      if (mMot) {
+        closeMenuSheet();
+        window.StudyMotivationUI?.open?.();
         return;
       }
       const mSoc = e.target.closest('[data-menu-social]');
