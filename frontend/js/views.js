@@ -747,14 +747,49 @@ window.StudyViews = (function () {
       </div>`;
   }
 
-  // 5. Test Log & Mistake Notebook
+  function parseDrawingScoreTiles(notes) {
+    if (!notes) return [];
+    const m = String(notes).match(/Drawing:\s*([^·]+)/i);
+    if (!m) return [];
+    return m[1]
+      .split(/[,;]+/)
+      .map(s => s.trim())
+      .filter(Boolean)
+      .slice(0, 12);
+  }
+
+  function safeSub(data, subjectId) {
+    if (!subjectId || subjectId === 'all' || subjectId === 'general') {
+      return { id: 'all', name: 'General', color: '#64748b' };
+    }
+    const found = (data.subjects || []).find(s => s.id === subjectId);
+    if (found) return found;
+    return { id: subjectId, name: String(subjectId).replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase()) || 'General', color: '#64748b' };
+  }
+
+  // 5. Test Log & Mistake Notebook (All-Time by default with subject filters & drawing tiles)
   function tests(ctx) {
-    const { data, testTab, mistakeFilter } = ctx;
+    const { data, testTab, mistakeFilter, testSubjectFilter, testSort } = ctx;
     const tab = testTab || 'tests';
     const mFilter = mistakeFilter || 'open';
+    const subFilter = testSubjectFilter || 'all';
+    const sortDir = testSort === 'oldest' ? 'oldest' : 'newest';
 
-    const sortedTests = [...data.tests].sort((a, b) => a.date.localeCompare(b.date));
-    const trendPts = sortedTests.map((t, i) => {
+    const allTests = Array.isArray(data.tests) ? data.tests : [];
+    const subCounts = new Map();
+    for (const t of allTests) {
+      const k = t.subjectId || 'general';
+      subCounts.set(k, (subCounts.get(k) || 0) + 1);
+    }
+
+    const filteredTests = subFilter === 'all'
+      ? [...allTests]
+      : allTests.filter(t => (t.subjectId || 'general') === subFilter);
+
+    const ascTests = [...filteredTests].sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+    const displayTests = sortDir === 'oldest' ? ascTests : [...ascTests].reverse();
+
+    const trendPts = ascTests.map((t, i) => {
       const pct = t.maxScore > 0 ? Math.round((t.score / t.maxScore) * 100) : 0;
       return { label: `T${i + 1}`, value: pct, title: `${t.name}: ${t.score}/${t.maxScore} (${pct}%)` };
     });
@@ -770,7 +805,7 @@ window.StudyViews = (function () {
       <div class="page-header">
         <div>
           <h1>Tests & Mistake Notebook</h1>
-          <p>Marking scheme: <span class="mono">+${data.marking.correct}/${data.marking.incorrect < 0 ? '−' + Math.abs(data.marking.incorrect) : data.marking.incorrect}</span> · Review every error before your next mock.</p>
+          <p>All-time library (${allTests.length} tests) · Marking: <span class="mono">+${data.marking.correct}/${data.marking.incorrect < 0 ? '−' + Math.abs(data.marking.incorrect) : data.marking.incorrect}</span></p>
         </div>
         <div class="row-wrap">
           <button class="btn" data-action="open-add-mistake">${I('plus')} Log Mistake</button>
@@ -780,16 +815,32 @@ window.StudyViews = (function () {
 
       <div class="stack">
         <div class="tabs">
-          <button class="tab-btn ${tab === 'tests' ? 'active' : ''}" data-action="set-test-tab" data-tab="tests">Mock & Test Reports (${data.tests.length})</button>
+          <button class="tab-btn ${tab === 'tests' ? 'active' : ''}" data-action="set-test-tab" data-tab="tests">Mock & Test Reports (${allTests.length})</button>
           <button class="tab-btn ${tab === 'mistakes' ? 'active' : ''}" data-action="set-test-tab" data-tab="mistakes">Mistake Notebook (${openCount} open)</button>
         </div>
 
         ${tab === 'tests' ? `
           <div class="card">
+            <div class="card-header" style="flex-wrap:wrap;gap:10px">
+              <div class="row-wrap" style="gap:6px">
+                <button class="btn btn-sm ${subFilter === 'all' ? 'btn-primary' : ''}" data-action="set-test-sub" data-sub="all">All subjects (${allTests.length})</button>
+                ${Array.from(subCounts.entries()).map(([sid, cnt]) => {
+                  const sub = safeSub(data, sid);
+                  return `<button class="btn btn-sm ${subFilter === sid ? 'btn-primary' : ''}" data-action="set-test-sub" data-sub="${esc(sid)}">${esc(sub.name)} (${cnt})</button>`;
+                }).join('')}
+              </div>
+              <div class="tabs">
+                <button class="tab-btn ${sortDir === 'newest' ? 'active' : ''}" data-action="set-test-sort" data-sort="newest">Newest</button>
+                <button class="tab-btn ${sortDir === 'oldest' ? 'active' : ''}" data-action="set-test-sort" data-sort="oldest">Oldest</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
             <div class="card-header">
               <div>
                 <h2 class="card-title">Score Trend (%)</h2>
-                <p class="card-subtitle">Percentage score across logged tests</p>
+                <p class="card-subtitle">Percentage score across ${filteredTests.length} test${filteredTests.length === 1 ? '' : 's'}</p>
               </div>
             </div>
             ${C.lineChart(trendPts, { height: 175 })}
@@ -797,25 +848,31 @@ window.StudyViews = (function () {
 
           <div class="card">
             <div class="card-header">
-              <h2 class="card-title">Recorded Tests</h2>
+              <h2 class="card-title">Recorded Tests (${displayTests.length})</h2>
             </div>
-            ${data.tests.length ? `
+            ${displayTests.length ? `
               <div class="table-wrap">
                 <table class="data-table">
                   <thead><tr><th>Date</th><th>Test</th><th>Scope</th><th class="num">Score</th><th class="num">Accuracy</th><th class="num">Time</th><th></th></tr></thead>
                   <tbody>
-                    ${[...sortedTests].reverse().map(t => {
-                      const sub = getSub(data, t.subjectId);
+                    ${displayTests.map(t => {
+                      const sub = safeSub(data, t.subjectId);
+                      const pct = t.maxScore > 0 ? Math.min(100, Math.round((Number(t.score) / Number(t.maxScore)) * 100)) : 0;
                       const acc = t.attempted > 0 ? Math.round((t.correct / t.attempted) * 100) + '%' : '—';
+                      const tiles = parseDrawingScoreTiles(t.notes);
                       return `
                         <tr>
                           <td class="mono">${S.formatDateShort(t.date)}</td>
                           <td>
                             <div style="font-weight:550">${esc(t.name)}</div>
-                            ${t.notes ? `<div style="font-size:12px;color:var(--text-muted)">${esc(t.notes)}</div>` : ''}
+                            ${tiles.length ? `<div class="row-wrap" style="gap:4px;margin-top:5px">${tiles.map(tl => `<span class="badge" style="font-size:11px;font-family:var(--font-mono)">${esc(tl)}</span>`).join('')}</div>` : ''}
+                            ${t.notes && !tiles.length ? `<div style="font-size:12px;color:var(--text-muted)">${esc(t.notes)}</div>` : ''}
                           </td>
                           <td><span class="badge">${esc(sub.name)}</span></td>
-                          <td class="num"><strong>${t.score}</strong>/${t.maxScore}</td>
+                          <td class="num" style="min-width:110px">
+                            <div><strong>${t.score}</strong>/${t.maxScore} <span style="font-size:11px;color:var(--text-muted)">(${pct}%)</span></div>
+                            <div class="progress ${pct >= 70 ? 'ok' : ''}" style="height:5px;margin-top:4px"><span style="width:${pct}%"></span></div>
+                          </td>
                           <td class="num">${acc}</td>
                           <td class="num">${t.minutes ? S.hm(t.minutes) : '—'}</td>
                           <td style="text-align:right">
@@ -825,7 +882,7 @@ window.StudyViews = (function () {
                     }).join('')}
                   </tbody>
                 </table>
-              </div>` : `<div class="empty-state"><p>No test reports recorded yet.</p><button class="btn btn-primary" data-action="open-add-test">${I('plus')} Add First Test</button></div>`}
+              </div>` : `<div class="empty-state"><p>No test reports in this filter.</p><button class="btn btn-primary" data-action="open-add-test">${I('plus')} Add Test Report</button></div>`}
           </div>` : `
           <div class="card">
             <div class="card-header" style="flex-wrap:wrap">
@@ -867,39 +924,43 @@ window.StudyViews = (function () {
       </div>`;
   }
 
-  // 6. Analytics & Report
+  // 6. Analytics & Report (Fixed All Time mode + dynamic bounds + weekly auto-bucketing)
   function analytics(ctx) {
     const { data, student, range } = ctx;
-    const days = range || 14;
+    // IMPORTANT: 0 means "All Time" — never use `range || 14` because 0 is falsy!
+    const days = typeof range === 'number' && !Number.isNaN(range) ? range : 0;
+    const isAll = days === 0;
     const today = S.todayYMD();
-    const from = days === 0 ? null : S.addDays(today, -(days - 1));
-    const st = S.computeStats(data, from, today);
+    const bounds = isAll
+      ? S.getAllTimeBounds(data, today)
+      : { from: S.addDays(today, -(Math.max(1, days) - 1)), to: today };
+    const st = S.computeStats(data, isAll ? null : bounds.from, today);
+    const streak = S.computeStreak(data);
+    const xp = S.xpBalance(data);
+    const rangeTests = (data.tests || []).filter(t => (isAll || t.date >= bounds.from) && t.date <= today);
 
-    const chartDays = days === 0 ? 14 : Math.min(days, 30);
-    const barItems = [];
-    for (let i = chartDays - 1; i >= 0; i--) {
-      const d = S.addDays(today, -i);
-      const mins = (st.byDate[d] && st.byDate[d].minutes) || 0;
-      barItems.push({
-        label: chartDays <= 14 ? S.formatDateShort(d).replace(/\s.*/, '') : S.formatDateShort(d).split(' ')[0],
-        value: Number((mins / 60).toFixed(1)),
-        highlight: mins >= (data.dailyGoalHours || 6) * 60,
-        title: `${S.formatDateShort(d)}: ${S.hm(mins)}`
-      });
-    }
+    const chart = S.bucketStudyBars(st, bounds.from, today, data.dailyGoalHours || 6);
 
-    const activeSubs = data.subjects.filter(s => !s.archived || (st.bySub[s.id] && st.bySub[s.id].minutes > 0));
+    const activeSubs = (data.subjects || []).filter(s =>
+      !s.archived
+      || (st.bySub[s.id] && st.bySub[s.id].minutes > 0)
+      || rangeTests.some(t => t.subjectId === s.id)
+    );
     const maxSubMin = Math.max(1, ...activeSubs.map(s => (st.bySub[s.id] && st.bySub[s.id].minutes) || 0));
+
+    const rangeLabel = isAll
+      ? `All Time (${S.formatDateShort(bounds.from)} – ${S.formatDateShort(today)})`
+      : (days === 1 ? 'Today' : `Last ${days} days`);
 
     return `
       <div class="page-header">
         <div>
           <h1>Analytics & Report</h1>
-          <p>Study performance summary for <strong>${esc(student.name)}</strong> (${esc(data.trackName)})</p>
+          <p><strong>${esc(rangeLabel)}</strong> · ${esc(student.name)} (${esc(data.trackName)})</p>
         </div>
         <div class="row-wrap no-print">
           <div class="tabs">
-            ${[[7, '7d'], [14, '14d'], [30, '30d'], [0, 'All']].map(([v, l]) => `<button class="tab-btn ${days === v ? 'active' : ''}" data-action="set-range" data-range="${v}">${l}</button>`).join('')}
+            ${[[1, 'Today'], [7, '7d'], [14, '14d'], [30, '30d'], [0, 'All Time']].map(([v, l]) => `<button class="tab-btn ${days === v ? 'active' : ''}" data-action="set-range" data-range="${v}">${l}</button>`).join('')}
           </div>
           <button class="btn" data-action="copy-report">${I('copy')} Copy Report</button>
           <button class="btn btn-primary" data-action="print-report">${I('printer')} Print</button>
@@ -908,16 +969,21 @@ window.StudyViews = (function () {
 
       <div class="stack">
         <div class="grid-4">
-          <div class="kpi"><div class="kpi-label"><span>Total Time</span>${I('timer')}</div><div class="kpi-value">${S.hm(st.minutes)}</div><div class="kpi-meta">${st.sessions.length} study blocks</div></div>
-          <div class="kpi"><div class="kpi-label"><span>Daily Average</span>${I('chart')}</div><div class="kpi-value">${S.hm(st.minutes / Math.max(1, Object.keys(st.byDate).length))}</div><div class="kpi-meta">${Object.keys(st.byDate).length} active days</div></div>
-          <div class="kpi"><div class="kpi-label"><span>Questions Solved</span>${I('fileCheck')}</div><div class="kpi-value">${st.questions}</div><div class="kpi-meta">${st.correct} correct answers</div></div>
-          <div class="kpi"><div class="kpi-label"><span>Accuracy</span>${I('target')}</div><div class="kpi-value">${st.accuracy === null ? '—' : st.accuracy + '%'}</div><div class="kpi-meta">${data.tests.length} tests recorded</div></div>
+          <div class="kpi"><div class="kpi-label"><span>Total Time</span>${I('timer')}</div><div class="kpi-value">${S.hm(st.minutes)}</div><div class="kpi-meta">${st.sessions.length} study blocks · ${Object.keys(st.byDate).length} active days</div></div>
+          <div class="kpi"><div class="kpi-label"><span>Daily Average</span>${I('chart')}</div><div class="kpi-value">${S.hm(st.minutes / Math.max(1, Object.keys(st.byDate).length))}</div><div class="kpi-meta">Streak: ${streak.current}d (best ${streak.best}d)</div></div>
+          <div class="kpi"><div class="kpi-label"><span>Questions Solved</span>${I('fileCheck')}</div><div class="kpi-value">${st.questions}</div><div class="kpi-meta">${st.correct} correct · ${st.accuracy === null ? '—' : st.accuracy + '%'} acc</div></div>
+          <div class="kpi"><div class="kpi-label"><span>Tests & Lifetime XP</span>${I('target')}</div><div class="kpi-value">${rangeTests.length} tests</div><div class="kpi-meta">${xp.lifetime.toLocaleString()} lifetime XP</div></div>
         </div>
 
         <div class="grid-main-side">
           <div class="card">
-            <div class="card-header"><h2 class="card-title">Study Hours per Day</h2></div>
-            ${C.barChart(barItems, { unit: 'h', minMax: data.dailyGoalHours || 4, height: 195 })}
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Study Hours (${chart.mode === 'weekly' ? 'Weekly' : 'Daily'})</h2>
+                <p class="card-subtitle">${chart.mode === 'weekly' ? `Auto-grouped by week across ${chart.spanDays} days` : `Daily breakdown (${chart.spanDays} day${chart.spanDays > 1 ? 's' : ''})`}</p>
+              </div>
+            </div>
+            ${C.barChart(chart.items, { unit: 'h', minMax: data.dailyGoalHours || 4, height: 195 })}
           </div>
           <div class="card">
             <div class="card-header"><h2 class="card-title">Time by Subject</h2></div>
@@ -942,11 +1008,12 @@ window.StudyViews = (function () {
           <div class="card-header"><h2 class="card-title">Subject Breakdown</h2></div>
           <div class="table-wrap">
             <table class="data-table">
-              <thead><tr><th>Subject</th><th class="num">Sessions</th><th class="num">Time</th><th class="num">Questions</th><th class="num">Correct</th><th class="num">Accuracy</th></tr></thead>
+              <thead><tr><th>Subject</th><th class="num">Sessions</th><th class="num">Time</th><th class="num">Questions</th><th class="num">Correct</th><th class="num">Accuracy</th><th class="num">Tests</th></tr></thead>
               <tbody>
                 ${activeSubs.map(sub => {
                   const row = st.bySub[sub.id] || { sessions: 0, minutes: 0, questions: 0, correct: 0 };
                   const acc = row.questions > 0 ? Math.round((row.correct / row.questions) * 100) + '%' : '—';
+                  const tCnt = rangeTests.filter(t => t.subjectId === sub.id).length;
                   return `
                     <tr>
                       <td><span class="row" style="gap:7px"><span class="subject-dot" style="background:${esc(sub.color)}"></span>${esc(sub.name)}</span></td>
@@ -955,6 +1022,7 @@ window.StudyViews = (function () {
                       <td class="num">${row.questions}</td>
                       <td class="num">${row.correct}</td>
                       <td class="num">${acc}</td>
+                      <td class="num">${tCnt}</td>
                     </tr>`;
                 }).join('')}
               </tbody>

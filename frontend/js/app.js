@@ -67,7 +67,9 @@
     testTab: 'tests',
     mistakeFilter: 'open',
     settingsTab: savedRoute.settingsTab,
-    range: 14,
+    range: 0,
+    testSubjectFilter: 'all',
+    testSort: 'newest',
     historyQuery: '',
     modal: null,
     timer: {
@@ -199,6 +201,8 @@
       mistakeFilter: state.mistakeFilter,
       settingsTab: state.settingsTab,
       range: state.range,
+      testSubjectFilter: state.testSubjectFilter || 'all',
+      testSort: state.testSort || 'newest',
       historyQuery: state.historyQuery,
       timer: state.timer
     };
@@ -1095,24 +1099,42 @@
   function buildReportText() {
     const stu = activeStudent();
     const today = S.todayYMD();
-    const from = state.range === 0 ? null : S.addDays(today, -(state.range - 1));
+    const isAll = state.range === 0;
+    const bounds = isAll ? S.getAllTimeBounds(state.data, today) : { from: S.addDays(today, -(Math.max(1, state.range) - 1)), to: today };
+    const from = isAll ? null : bounds.from;
     const st = S.computeStats(state.data, from, today);
     const streak = S.computeStreak(state.data);
+    const xp = S.xpBalance(state.data);
+    const rangeTests = (state.data.tests || []).filter(t => (!from || t.date >= from) && t.date <= today);
     const lines = [
       `StudyOS Progress Report — ${stu.name}`,
       `Track: ${state.data.trackName} | Generated: ${S.formatDateLong(today)}`,
-      `Range: ${state.range === 0 ? 'All time' : `Last ${state.range} days`}`,
-      `Total Study Time: ${S.hm(st.minutes)} (${st.sessions.length} sessions)`,
+      `Range: ${isAll ? `All Time (${S.formatDateShort(bounds.from)} – ${S.formatDateShort(today)})` : (state.range === 1 ? 'Today' : `Last ${state.range} days`)}`,
+      `Total Study Time: ${S.hm(st.minutes)} (${st.sessions.length} sessions, ${Object.keys(st.byDate).length} active days)`,
       `Questions: ${st.correct}/${st.questions} (${st.accuracy === null ? '—' : st.accuracy + '%'} accuracy)`,
+      `Tests Recorded: ${rangeTests.length}`,
+      `Lifetime XP: ${xp.lifetime} XP (Balance: ${xp.balance} XP)`,
       `Streak: ${streak.current}d (best ${streak.best}d)`,
       '',
       'By Subject:'
     ];
     state.data.subjects.forEach(sub => {
       const r = st.bySub[sub.id];
-      if (!r) return;
-      lines.push(`- ${sub.name}: ${S.hm(r.minutes)}, ${r.correct}/${r.questions} Qs`);
+      const tCount = rangeTests.filter(t => t.subjectId === sub.id).length;
+      if (!r && !tCount) return;
+      const mins = r ? r.minutes : 0;
+      const cor = r ? r.correct : 0;
+      const qs = r ? r.questions : 0;
+      lines.push(`- ${sub.name}: ${S.hm(mins)}, ${cor}/${qs} Qs${tCount ? `, ${tCount} test${tCount > 1 ? 's' : ''}` : ''}`);
     });
+    if (rangeTests.length) {
+      lines.push('', 'Test Reports:');
+      [...rangeTests].sort((a, b) => (b.date || '').localeCompare(a.date || '')).forEach(t => {
+        const sub = state.data.subjects.find(s => s.id === t.subjectId);
+        const pct = t.maxScore > 0 ? Math.round((t.score / t.maxScore) * 100) + '%' : '—';
+        lines.push(`- ${t.date} · ${t.name} (${sub ? sub.name : 'General'}): ${t.score}/${t.maxScore} (${pct})`);
+      });
+    }
     return lines.join('\n');
   }
 
@@ -1274,6 +1296,8 @@
       persist(); render(); toast('Mistake removed'); return;
     }
     if (act === 'set-range') { state.range = Number(target.dataset.range); render(); return; }
+    if (act === 'set-test-sub') { state.testSubjectFilter = target.dataset.sub || 'all'; render(); return; }
+    if (act === 'set-test-sort') { state.testSort = target.dataset.sort || 'newest'; render(); return; }
     if (act === 'copy-report') {
       const txt = buildReportText();
       if (navigator.clipboard) navigator.clipboard.writeText(txt).then(() => toast('Progress report copied'));

@@ -416,6 +416,64 @@ window.StudyStore = (function () {
     return { sessions, minutes, questions, correct, accuracy, bySub, byDate };
   }
 
+  function getAllTimeBounds(data, fallbackToday) {
+    const today = fallbackToday || todayYMD();
+    let earliest = null;
+    for (const s of (data?.sessions || [])) {
+      if (s?.date && /^\d{4}-\d{2}-\d{2}$/.test(s.date) && (!earliest || s.date < earliest)) {
+        earliest = s.date;
+      }
+    }
+    for (const t of (data?.tests || [])) {
+      if (t?.date && /^\d{4}-\d{2}-\d{2}$/.test(t.date) && (!earliest || t.date < earliest)) {
+        earliest = t.date;
+      }
+    }
+    const from = earliest || today;
+    const spanDays = Math.max(1, Math.round((new Date(today + 'T00:00:00') - new Date(from + 'T00:00:00')) / 86400000) + 1);
+    return { from, to: today, spanDays };
+  }
+
+  function bucketStudyBars(st, from, to, dailyGoalHours = 6) {
+    const goalMin = (Number(dailyGoalHours) || 6) * 60;
+    const startMs = new Date(from + 'T00:00:00').getTime();
+    const endMs = new Date(to + 'T00:00:00').getTime();
+    const spanDays = Math.max(1, Math.round((endMs - startMs) / 86400000) + 1);
+    const items = [];
+    if (spanDays <= 45) {
+      for (let i = 0; i < spanDays; i++) {
+        const d = addDays(from, i);
+        const mins = (st.byDate[d] && st.byDate[d].minutes) || 0;
+        items.push({
+          label: spanDays <= 14 ? formatDateShort(d).replace(/\s.*/, '') : formatDateShort(d).split(' ')[0],
+          value: Number((mins / 60).toFixed(1)),
+          highlight: mins >= goalMin,
+          title: `${formatDateShort(d)}: ${hm(mins)}`
+        });
+      }
+      return { mode: 'daily', spanDays, items };
+    }
+    // Auto-bucket by 7-day weeks when spanning > 45 days so SVG bars stay crisp & fast
+    for (let i = 0; i < spanDays; i += 7) {
+      const ws = addDays(from, i);
+      const we = addDays(from, Math.min(spanDays - 1, i + 6));
+      let mins = 0;
+      let daysInBucket = 0;
+      for (let j = i; j <= Math.min(spanDays - 1, i + 6); j++) {
+        const d = addDays(from, j);
+        mins += (st.byDate[d] && st.byDate[d].minutes) || 0;
+        daysInBucket++;
+      }
+      items.push({
+        label: formatDateShort(ws),
+        value: Number((mins / 60).toFixed(1)),
+        highlight: mins >= goalMin * Math.min(daysInBucket, 5),
+        title: `${formatDateShort(ws)} – ${formatDateShort(we)}: ${hm(mins)}`
+      });
+    }
+    return { mode: 'weekly', spanDays, items };
+  }
+
   function computeStreak(data) {
     const t = todayYMD();
     let streak = 0;
@@ -478,7 +536,7 @@ window.StudyStore = (function () {
     uid, todayYMD, addDays, formatDateShort, formatDateLong, daysUntil, hm, initials,
     loadIndex, saveIndex, loadStudentData, saveStudentData, normalizeData,
     createEmptyStudentData, addStudent, deleteStudent, renameStudent, setActiveStudent,
-    importLegacyV1, computeStats, computeStreak, xpBalance, completionPct,
+    importLegacyV1, computeStats, getAllTimeBounds, bucketStudyBars, computeStreak, xpBalance, completionPct,
     loadTheme, saveTheme
   };
 })();
