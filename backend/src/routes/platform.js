@@ -237,10 +237,22 @@ router.get('/conversations/:conversationId/messages', requireAuth, asyncHandler(
     const hasMore = rawMessages.length > take;
     const messages = (hasMore ? rawMessages.slice(0, take) : rawMessages).reverse();
 
+    let readStates = [];
+    let otherMemberLastReadAt = null;
     if (!beforeRaw) {
-      await msgService.markConversationRead(prisma, { conversationId: req.params.conversationId, userId: req.user.id }).catch(() => {});
+      const receipt = await msgService.markConversationRead(prisma, {
+        conversationId: req.params.conversationId,
+        userId: req.user.id
+      }).catch(() => null);
+      const io = req.app.get('io');
+      if (io && receipt) msgService.emitReadReceipt(io, receipt);
     }
-    res.json({ messages, hasMore });
+    const readMeta = await msgService.getConversationReadStates(prisma, req.params.conversationId, req.user.id).catch(() => null);
+    if (readMeta) {
+      readStates = readMeta.readStates || [];
+      otherMemberLastReadAt = readMeta.otherMemberLastReadAt || null;
+    }
+    res.json({ messages, hasMore, readStates, otherMemberLastReadAt });
   } catch (err) {
     console.error('[DM] GET /conversations/:id/messages failed:', err?.name, err?.code, err?.message);
     throw err;
@@ -254,7 +266,7 @@ const markReadHandler = asyncHandler(async (req, res) => {
       userId: req.user.id
     });
     const io = req.app.get('io');
-    if (io) io.to(`conv:${req.params.conversationId}`).emit('conv:read', result);
+    if (io) msgService.emitReadReceipt(io, result);
     res.json(result);
   } catch (err) {
     console.error('[DM] markConversationRead failed:', err?.name, err?.code, err?.message);

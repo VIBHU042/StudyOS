@@ -2,7 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
-const { listConversationsForUser, markConversationRead } = require('../backend/src/services/messagingService');
+const { listConversationsForUser, markConversationRead, emitReadReceipt } = require('../backend/src/services/messagingService');
 
 function parsePrismaModelFields(schemaPath) {
   const src = fs.readFileSync(schemaPath, 'utf8');
@@ -196,5 +196,38 @@ describe('DM Conversations Schema Integrity, Enrichment & Read State', () => {
       () => markConversationRead(prisma, { conversationId: 'c1', userId: 'u_c' }),
       /Access denied/i
     );
+  });
+
+  it('returns readStates/otherMemberLastReadAt and broadcasts conv:read_receipt + dm:seen to conv and user rooms', async () => {
+    const prisma = makeMockDmPrisma();
+    const listBefore = await listConversationsForUser(prisma, 'u_a');
+    const c1 = listBefore.find(c => c.id === 'c1');
+    assert.ok(Array.isArray(c1.readStates) && c1.readStates.length === 2);
+    assert.ok(typeof c1.otherMemberLastReadAt === 'string');
+
+    const receipt = await markConversationRead(prisma, { conversationId: 'c1', userId: 'u_a' });
+    assert.equal(receipt.conversationId, 'c1');
+    assert.equal(receipt.userId, 'u_a');
+    assert.ok(receipt.lastReadAt);
+    assert.deepEqual(receipt.memberUserIds.sort(), ['u_a', 'u_b']);
+
+    const events = [];
+    const mockIo = {
+      to(room) {
+        return {
+          emit(event, payload) {
+            events.push({ room, event, payload });
+          }
+        };
+      }
+    };
+    emitReadReceipt(mockIo, receipt);
+
+    assert.ok(events.some(e => e.room === 'conv:c1' && e.event === 'conv:read'));
+    assert.ok(events.some(e => e.room === 'conv:c1' && e.event === 'conv:read_receipt'));
+    assert.ok(events.some(e => e.room === 'user:u_b' && e.event === 'conv:read_receipt'));
+    assert.ok(events.some(e => e.room === 'user:u_b' && e.event === 'dm:seen'));
+    // Reader should NOT receive a dm:seen notification for their own read
+    assert.ok(!events.some(e => e.room === 'user:u_a'));
   });
 });

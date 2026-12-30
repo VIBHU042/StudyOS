@@ -121,8 +121,46 @@ async function sendMessage(prisma, { senderId, roomId, conversationId, body, sti
   return msg;
 }
 
+function buildReadStates(members, excludeUserId = null) {
+  return (Array.isArray(members) ? members : [])
+    .filter(m => !excludeUserId || m.userId !== excludeUserId)
+    .map(m => ({
+      userId: m.userId,
+      displayName: m.user?.profile?.displayName || m.user?.name || 'Member',
+      avatarUrl: m.user?.profile?.avatarUrl || '',
+      lastReadAt: m.lastReadAt ? (m.lastReadAt instanceof Date ? m.lastReadAt.toISOString() : String(m.lastReadAt)) : null
+    }));
+}
+
+async function getConversationReadStates(prisma, conversationId, userId) {
+  const conv = await prisma.conversation.findUnique({
+    where: { id: conversationId },
+    include: {
+      members: {
+        include: {
+          user: {
+            select: {
+              id: true,
+              name: true,
+              profile: { select: { displayName: true, avatarUrl: true } }
+            }
+          }
+        }
+      }
+    }
+  });
+  if (!conv) return { readStates: [], otherMemberLastReadAt: null, type: 'direct' };
+  const members = Array.isArray(conv.members) ? conv.members : [];
+  const readStates = buildReadStates(members);
+  const other = conv.type === 'direct' ? members.find(m => m.userId !== userId) : null;
+  const otherMemberLastReadAt = other?.lastReadAt
+    ? (other.lastReadAt instanceof Date ? other.lastReadAt.toISOString() : String(other.lastReadAt))
+    : null;
+  return { readStates, otherMemberLastReadAt, type: conv.type };
+}
+
 async function markConversationRead(prisma, { conversationId, userId }) {
-  await assertConversationAccess(prisma, conversationId, userId);
+  const { conv, member } = await assertConversationAccess(prisma, conversationId, userId);
   const readAt = new Date();
   if (prisma.conversationMember?.updateMany) {
     await prisma.conversationMember.updateMany({
@@ -130,7 +168,44 @@ async function markConversationRead(prisma, { conversationId, userId }) {
       data: { lastReadAt: readAt }
     });
   }
-  return { conversationId, userId, lastReadAt: readAt.toISOString() };
+  let displayName = member?.user?.profile?.displayName || member?.user?.name || '';
+  let avatarUrl = member?.user?.profile?.avatarUrl || '';
+  if (!displayName && prisma.user?.findUnique) {
+    const reader = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { name: true, profile: { select: { displayName: true, avatarUrl: true } } }
+    }).catch(() => null);
+    displayName = reader?.profile?.displayName || reader?.name || 'Member';
+    avatarUrl = reader?.profile?.avatarUrl || '';
+  }
+  const memberUserIds = (Array.isArray(conv?.members) ? conv.members : []).map(m => m.userId).filter(Boolean);
+  return {
+    conversationId,
+    userId,
+    displayName: displayName || 'Member',
+    avatarUrl: avatarUrl || '',
+    lastReadAt: readAt.toISOString(),
+    memberUserIds
+  };
+}
+
+function emitReadReceipt(io, receipt) {
+  if (!io || !receipt?.conversationId) return;
+  const payload = {
+    conversationId: receipt.conversationId,
+    userId: receipt.userId,
+    displayName: receipt.displayName || 'Member',
+    avatarUrl: receipt.avatarUrl || '',
+    lastReadAt: receipt.lastReadAt
+  };
+  io.to(`conv:${receipt.conversationId}`).emit('conv:read', payload);
+  io.to(`conv:${receipt.conversationId}`).emit('conv:read_receipt', payload);
+  for (const uid of (receipt.memberUserIds || [])) {
+    if (uid && uid !== receipt.userId) {
+      io.to(`user:${uid}`).emit('conv:read_receipt', payload);
+      io.to(`user:${uid}`).emit('dm:seen', payload);
+    }
+  }
 }
 
 function buildPublicStudySummary(user) {
@@ -138,7 +213,7 @@ function buildPublicStudySummary(user) {
   const priv = user.privacySettings || {};
   const out = {};
   if (priv.showExamTargets !== false && user.profile?.targetYear) {
-    out.targetYear = user.profile.targetYear;
+    out.targetYear = user.profile?.targetYear;
   }
   if (priv.showExamTargets !== false && Array.isArray(user.profile?.examTrackIds) && user.profile.examTrackIds.length) {
     out.examTrackIds = user.profile.examTrackIds;
@@ -184,16 +259,17 @@ async function listConversationsForUser(prisma, userId) {
       : null;
 
     let unreadCount = 0;
-    if (prisma.message?.count && myMember?.lastReadAt) {
+    if (prisma.message?.count) {
       try {
-        unreadCount = await prisma.message.count({
-          where: {
-            conversationId: conv.id,
-            deletedAt: null,
-            senderId: { not: userId },
-            createdAt: { gt: myMember.lastReadAt }
-          }
-        });
+        const unreadWhere = {
+          conversationId: conv.id,
+          deletedAt: null,
+          senderId: { not: userId }
+        };
+        if (myMember?.lastReadAt) {
+          unreadWhere.createdAt = { gt: myMember.lastReadAt };
+        }
+        unreadCount = await prisma.message.count({ where: unreadWhere });
       } catch (err) {
         console.error('[DM] Failed to compute unread count for conv', conv.id, err?.message || err);
         unreadCount = 0;
@@ -221,7 +297,7 @@ async function listConversationsForUser(prisma, userId) {
         conversationId: m.conversationId,
         userId: m.userId,
         role: m.role,
-        lastReadAt: m.lastReadAt || null,
+        lastReadAt: m.lastReadAt ? (m.lastReadAt instanceof Date ? m.lastReadAt.toISOString() : String(m.lastReadAt)) : null,
         joinedAt: m.joinedAt || null,
         user: {
           id: u.id,
@@ -237,6 +313,10 @@ async function listConversationsForUser(prisma, userId) {
     });
 
     const otherSafe = otherMember ? safeMembers.find(m => m.userId === otherMember.userId)?.user || null : null;
+    const readStates = buildReadStates(safeMembers);
+    const otherMemberLastReadAt = otherMember?.lastReadAt
+      ? (otherMember.lastReadAt instanceof Date ? otherMember.lastReadAt.toISOString() : String(otherMember.lastReadAt))
+      : null;
 
     return {
       id: conv.id,
@@ -247,6 +327,8 @@ async function listConversationsForUser(prisma, userId) {
       createdAt: conv.createdAt,
       updatedAt: conv.updatedAt,
       members: safeMembers,
+      readStates,
+      otherMemberLastReadAt,
       messages: latest ? [lastMessage] : [],
       lastMessage,
       unreadCount,
@@ -314,6 +396,9 @@ module.exports = {
   createGroupConversation,
   assertRoomAccess,
   assertConversationAccess,
+  buildReadStates,
+  getConversationReadStates,
+  emitReadReceipt,
   listConversationsForUser,
   markConversationRead,
   sendMessage,

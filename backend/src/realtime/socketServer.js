@@ -144,7 +144,7 @@ function attachSocketServer(httpServer) {
     socket.on('conv:read', async ({ conversationId }, ack) => {
       try {
         const res = await messagingService.markConversationRead(prisma, { conversationId, userId });
-        io.to(`conv:${conversationId}`).emit('conv:read', res);
+        messagingService.emitReadReceipt(io, res);
         if (ack) ack({ ok: true, ...res });
       } catch (err) {
         if (ack) ack({ ok: false, error: err.message });

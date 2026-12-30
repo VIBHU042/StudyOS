@@ -32,10 +32,14 @@
     dmLoadingMore: false,
     dmReplyTo: null,
     dmTypingName: '',
+    dmTypingClearTimer: null,
+    roomTypingClearTimer: null,
     dmLastTypingSentAt: 0,
     dmTypingStopTimer: null,
     conversations: [],
     convMessages: [],
+    convReadStates: [],
+    convOtherLastReadAt: null,
     friendsData: { friends: [], incoming: [], outgoing: [], blocked: [] },
     searchResults: [],
     searchQuery: '',
@@ -308,9 +312,10 @@ npm run dev</pre>
           }
           if (conv) conv.unreadCount = 0;
           if (msg.senderId !== meId) {
+            clearTimeout(S.dmTypingClearTimer);
             S.dmTypingName = '';
             updateDmTypingIndicator();
-            rt.emit('conv:read', { conversationId: S.convId });
+            maybeMarkActiveConvRead();
           }
           renderConvChatFeed(true);
           refreshDmSidebarOnly();
@@ -343,6 +348,11 @@ npm run dev</pre>
         }).catch(() => {});
       }
     });
+
+    const onReadReceipt = (p) => applyReadReceipt(p);
+    rt.on('conv:read_receipt', onReadReceipt);
+    rt.on('conv:read', onReadReceipt);
+    rt.on('dm:seen', onReadReceipt);
 
     rt.on('message:updated', (msg) => {
       const updateList = (arr) => {
@@ -385,12 +395,27 @@ npm run dev</pre>
       const matchConv = S.view === 'messages' && p.conversationId && p.conversationId === S.convId;
       if (!matchRoom && !matchConv) return;
       if (matchRoom) {
+        clearTimeout(S.roomTypingClearTimer);
         S.typingText = p.isTyping ? `${p.user?.name || 'Someone'} is typing…` : '';
         const el = document.getElementById('social-typing-ind');
         if (el) el.textContent = S.typingText;
+        if (p.isTyping) {
+          S.roomTypingClearTimer = setTimeout(() => {
+            S.typingText = '';
+            const tEl = document.getElementById('social-typing-ind');
+            if (tEl) tEl.textContent = '';
+          }, 4500);
+        }
       } else {
+        clearTimeout(S.dmTypingClearTimer);
         S.dmTypingName = p.isTyping ? (p.user?.name || 'Friend') : '';
         updateDmTypingIndicator();
+        if (p.isTyping) {
+          S.dmTypingClearTimer = setTimeout(() => {
+            S.dmTypingName = '';
+            updateDmTypingIndicator();
+          }, 4500);
+        }
       }
     };
     rt.on('chat:typing', handleTypingEvent);
@@ -655,7 +680,7 @@ npm run dev</pre>
                 </div>` : ''}
             </div>
             ${rxHtml}
-            ${i === lastOutgoingIdx ? `<div class="ig-seen-state">${m._pending ? 'Sending…' : (opts.seenLabel || 'Sent')}</div>` : ''}
+            ${i === lastOutgoingIdx ? `<div class="ig-seen-state ${opts.seenIsRead && !m._pending ? 'is-seen' : ''}" data-ig-seen-for="${esc(m.id)}">${m._pending ? 'Sending…' : (opts.seenHtml || esc(opts.seenLabel || 'Sent'))}</div>` : ''}
           </div>
         </div>`);
     }
@@ -1501,10 +1526,169 @@ npm run dev</pre>
     document.body.classList.toggle('dm-thread-open', isThreadOpen);
   }
 
+  function toMs(val) {
+    if (!val) return 0;
+    const t = new Date(val).getTime();
+    return Number.isNaN(t) ? 0 : t;
+  }
+
+  function formatSeenLabel(readAtIso) {
+    const readMs = toMs(readAtIso);
+    if (!readMs) return 'Seen';
+    const diffSec = Math.max(0, Math.floor((Date.now() - readMs) / 1000));
+    if (diffSec < 60) return 'Seen just now';
+    if (diffSec < 3600) return `Seen ${Math.floor(diffSec / 60)}m ago`;
+    return `Seen ${fmtTime(readAtIso)}`;
+  }
+
+  function maybeMarkActiveConvRead() {
+    if (S.view !== 'messages' || !S.convId) return;
+    if (typeof document !== 'undefined' && document.hidden) return;
+    if (typeof window !== 'undefined' && window.innerWidth <= 1024 && !S.mobileConvOpen) return;
+    const conv = S.conversations.find(c => c.id === S.convId);
+    if (conv) conv.unreadCount = 0;
+    if (rt && rt.isConnected && rt.isConnected()) {
+      rt.emit('conv:read', { conversationId: S.convId });
+    } else if (api.markConversationRead) {
+      api.markConversationRead(S.convId).catch(() => {});
+    }
+  }
+
+  function computeConvSeenInfo(conv, lastOutgoingMsg) {
+    if (!conv || !lastOutgoingMsg || lastOutgoingMsg._pending) {
+      return { isRead: false, label: lastOutgoingMsg?._pending ? 'Sending…' : 'Sent', html: '' };
+    }
+    const meId = sess()?.getUser()?.id;
+    const msgMs = toMs(lastOutgoingMsg.createdAt);
+    if (!msgMs) return { isRead: false, label: 'Sent', html: '' };
+
+    const states = (Array.isArray(S.convReadStates) && S.convReadStates.length && conv.id === S.convId)
+      ? S.convReadStates
+      : (Array.isArray(conv.readStates) ? conv.readStates : (conv.members || []).map(m => ({
+          userId: m.userId,
+          displayName: m.user?.profile?.displayName || m.user?.name || 'Member',
+          avatarUrl: m.user?.profile?.avatarUrl || '',
+          lastReadAt: m.lastReadAt || null
+        })));
+
+    if (conv.type === 'group') {
+      const readers = states.filter(rs => rs.userId !== meId && toMs(rs.lastReadAt) >= msgMs);
+      if (!readers.length) {
+        return { isRead: false, label: 'Sent', html: '<span class="ig-seen-check" aria-hidden="true">✓</span><span>Sent</span>' };
+      }
+      const names = readers.map(r => r.displayName || 'Member');
+      const shortLabel = names.length <= 2
+        ? `Seen by ${names.join(', ')}`
+        : `Seen by ${names[0]}, ${names[1]} +${names.length - 2}`;
+      const avatarsHtml = readers.slice(0, 3).map(r =>
+        r.avatarUrl
+          ? `<img class="ig-seen-avatar" src="${esc(r.avatarUrl)}" alt="${esc(r.displayName)}" title="${esc(r.displayName)}">`
+          : `<span class="ig-seen-avatar" title="${esc(r.displayName)}">${esc(initials(r.displayName))}</span>`
+      ).join('');
+      return {
+        isRead: true,
+        label: shortLabel,
+        html: `<span class="ig-seen-group-avatars">${avatarsHtml}</span><span title="${esc(names.join(', '))}">${esc(shortLabel)}</span>`
+      };
+    }
+
+    // 1-on-1 Direct Message
+    const otherState = states.find(rs => rs.userId !== meId);
+    const otherReadIso = otherState?.lastReadAt
+      || (conv.id === S.convId ? S.convOtherLastReadAt : null)
+      || conv.otherMemberLastReadAt
+      || null;
+    if (otherReadIso && toMs(otherReadIso) >= msgMs) {
+      const otherName = otherState?.displayName || convOtherUser(conv)?.profile?.displayName || convOtherUser(conv)?.name || 'Friend';
+      const otherAvatar = otherState?.avatarUrl || convOtherUser(conv)?.profile?.avatarUrl || '';
+      const label = formatSeenLabel(otherReadIso);
+      const avatarHtml = otherAvatar
+        ? `<img class="ig-seen-avatar" src="${esc(otherAvatar)}" alt="${esc(otherName)}" title="${esc(otherName)} · ${esc(label)}">`
+        : `<span class="ig-seen-avatar" title="${esc(otherName)} · ${esc(label)}">${esc(initials(otherName))}</span>`;
+      return {
+        isRead: true,
+        label,
+        html: `<span title="${esc(otherName)} · ${esc(label)}">${esc(label)}</span>${avatarHtml}`
+      };
+    }
+    return { isRead: false, label: 'Sent', html: '<span class="ig-seen-check" aria-hidden="true">✓</span><span>Sent</span>' };
+  }
+
+  function updateConvSeenIndicatorOnly() {
+    const conv = S.conversations.find(c => c.id === S.convId);
+    const meId = sess()?.getUser()?.id;
+    if (!conv || !Array.isArray(S.convMessages) || !S.convMessages.length) return;
+    let lastOut = null;
+    for (let i = S.convMessages.length - 1; i >= 0; i--) {
+      if (S.convMessages[i].senderId === meId) { lastOut = S.convMessages[i]; break; }
+    }
+    if (!lastOut) return;
+    const escId = (typeof CSS !== 'undefined' && CSS.escape) ? CSS.escape(String(lastOut.id)) : String(lastOut.id);
+    const el = document.querySelector(`[data-ig-seen-for="${escId}"]`) || document.querySelector('.ig-seen-state');
+    if (!el) return;
+    const info = computeConvSeenInfo(conv, lastOut);
+    el.classList.toggle('is-seen', Boolean(info.isRead));
+    el.innerHTML = info.html || esc(info.label);
+  }
+
+  function applyReadReceipt(payload) {
+    if (!payload?.conversationId || !payload?.userId || !payload?.lastReadAt) return;
+    const meId = sess()?.getUser()?.id;
+    const conv = S.conversations.find(c => c.id === payload.conversationId);
+    if (conv) {
+      if (Array.isArray(conv.members)) {
+        const mem = conv.members.find(m => m.userId === payload.userId);
+        if (mem) mem.lastReadAt = payload.lastReadAt;
+      }
+      if (Array.isArray(conv.readStates)) {
+        const rs = conv.readStates.find(r => r.userId === payload.userId);
+        if (rs) {
+          rs.lastReadAt = payload.lastReadAt;
+          if (payload.displayName) rs.displayName = payload.displayName;
+          if (payload.avatarUrl) rs.avatarUrl = payload.avatarUrl;
+        } else {
+          conv.readStates.push({
+            userId: payload.userId,
+            displayName: payload.displayName || 'Member',
+            avatarUrl: payload.avatarUrl || '',
+            lastReadAt: payload.lastReadAt
+          });
+        }
+      }
+      if (conv.type === 'direct' && payload.userId !== meId) {
+        conv.otherMemberLastReadAt = payload.lastReadAt;
+      }
+    }
+    if (S.convId === payload.conversationId) {
+      if (Array.isArray(S.convReadStates)) {
+        const rs = S.convReadStates.find(r => r.userId === payload.userId);
+        if (rs) {
+          rs.lastReadAt = payload.lastReadAt;
+          if (payload.displayName) rs.displayName = payload.displayName;
+          if (payload.avatarUrl) rs.avatarUrl = payload.avatarUrl;
+        } else {
+          S.convReadStates.push({
+            userId: payload.userId,
+            displayName: payload.displayName || 'Member',
+            avatarUrl: payload.avatarUrl || '',
+            lastReadAt: payload.lastReadAt
+          });
+        }
+      }
+      if (conv?.type === 'direct' && payload.userId !== meId) {
+        S.convOtherLastReadAt = payload.lastReadAt;
+      }
+      if (S.view === 'messages' && payload.userId !== meId) {
+        updateConvSeenIndicatorOnly();
+      }
+    }
+  }
+
   async function loadMessages(selectConvId = null) {
     S.view = 'messages';
     S.showStickerPicker = false;
     S.stickerTarget = 'conv';
+    clearTimeout(S.dmTypingClearTimer);
     S.dmTypingName = '';
     S.dmReplyTo = null;
     S.dmShowSearchBar = false;
@@ -1543,18 +1727,24 @@ npm run dev</pre>
           const mr = await api.conversationMessages(S.convId, { limit: 60 });
           S.convMessages = mr.messages || [];
           S.dmHasMore = Boolean(mr.hasMore);
+          S.convReadStates = Array.isArray(mr.readStates) ? mr.readStates : (activeConv?.readStates || []);
+          S.convOtherLastReadAt = mr.otherMemberLastReadAt || activeConv?.otherMemberLastReadAt || null;
         } catch (err) {
           console.error(`[DM] GET /api/conversations/${S.convId}/messages failed:`, err);
           S.convMessages = [];
           S.dmHasMore = false;
+          S.convReadStates = [];
+          S.convOtherLastReadAt = null;
           toast(`Could not load messages: ${err.message}`, true);
         }
         rt?.emit('conv:join', { conversationId: S.convId });
-        rt?.emit('conv:read', { conversationId: S.convId });
+        maybeMarkActiveConvRead();
         loadDmInfoPanelData();
       } else {
         S.convMessages = [];
         S.dmHasMore = false;
+        S.convReadStates = [];
+        S.convOtherLastReadAt = null;
         S.dmInfoData = null;
       }
       renderMessagesScreen();
@@ -1786,10 +1976,18 @@ npm run dev</pre>
       const loadMoreHtml = S.dmHasMore && !q
         ? `<div class="dm-load-more-wrap"><button type="button" class="btn btn-sm" data-social="dm-load-more" ${S.dmLoadingMore ? 'disabled' : ''}>${S.dmLoadingMore ? 'Loading…' : 'Load older messages'}</button></div>`
         : '';
+      const meId = sess()?.getUser()?.id;
+      let lastOutgoingMsg = null;
+      for (let i = list.length - 1; i >= 0; i--) {
+        if (list[i].senderId === meId) { lastOutgoingMsg = list[i]; break; }
+      }
+      const seenInfo = computeConvSeenInfo(active, lastOutgoingMsg);
       feed.innerHTML = loadMoreHtml + renderIgMessageList(list, {
         isRoom: false,
         showSenderNames: Boolean(isGroup),
-        seenLabel: 'Sent'
+        seenLabel: seenInfo.label,
+        seenHtml: seenInfo.html,
+        seenIsRead: seenInfo.isRead
       });
     }
 
@@ -2547,7 +2745,20 @@ npm run dev</pre>
           renderRoomChatFeed();
         } else {
           if (res?.message && !S.convMessages.some(m => m.id === res.message.id)) S.convMessages.push(res.message);
-          renderConvChatFeed();
+          const conv = S.conversations.find(c => c.id === S.convId);
+          if (conv && res?.message) {
+            conv.lastMessage = {
+              id: res.message.id,
+              body: res.message.body || '',
+              senderId: res.message.senderId,
+              stickerId: res.message.stickerId || null,
+              stickerLabel: res.message.sticker?.label || 'Sticker',
+              createdAt: res.message.createdAt
+            };
+            conv.updatedAt = res.message.createdAt || new Date().toISOString();
+          }
+          renderConvChatFeed(true);
+          refreshDmSidebarOnly();
         }
         S.showStickerPicker = false;
         const host = document.getElementById(S.stickerTarget === 'room' ? 'social-room-sticker-host' : 'social-conv-sticker-host');
@@ -2998,7 +3209,7 @@ npm run dev</pre>
     const main = document.getElementById('main-content');
     if (!main || document.getElementById('overview-live-pulse')) return;
     const title = document.getElementById('topbar-title')?.textContent || '';
-    if (title !== 'Overview' || S.view !== null) return;
+    if ((title !== 'Today' && title !== 'Overview') || S.view !== null) return;
 
     const host = document.createElement('section');
     host.id = 'overview-live-pulse';
@@ -3082,6 +3293,17 @@ npm run dev</pre>
       timerStartedAt: d.timerStartedAt || null
     });
     if (S.view === 'room') renderRoomParticipants();
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && S.view === 'messages' && S.convId) {
+      maybeMarkActiveConvRead();
+    }
+  });
+  window.addEventListener('focus', () => {
+    if (S.view === 'messages' && S.convId) {
+      maybeMarkActiveConvRead();
+    }
   });
 
   window.StudySocialApp = { openView: openSocialView, openRoom, openFriendProfile, openNotifications, mountOverviewPulse };

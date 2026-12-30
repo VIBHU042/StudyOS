@@ -598,10 +598,53 @@ body.custom-theme-active {
 
 /* Seen / Sent State right-aligned below last outgoing message */
 .ig-seen-state {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
   font-size: 11px;
+  font-weight: 500;
   color: var(--ig-muted);
   text-align: right;
   margin: 4px 4px 0 0;
+  min-height: 16px;
+  transition: color 180ms ease, opacity 180ms ease;
+}
+
+.ig-seen-state.is-seen {
+  color: var(--ig-muted);
+}
+
+.ig-seen-avatar {
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 7.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid var(--ig-canvas);
+  flex-shrink: 0;
+  overflow: hidden;
+  object-fit: cover;
+}
+
+.ig-seen-group-avatars {
+  display: inline-flex;
+  align-items: center;
+}
+
+.ig-seen-group-avatars .ig-seen-avatar + .ig-seen-avatar {
+  margin-left: -4px;
+}
+
+.ig-seen-check {
+  font-size: 11px;
+  line-height: 1;
+  opacity: 0.85;
 }
 
 /* Scroll-to-bottom floating pill */
