@@ -287,10 +287,18 @@
             </div>
           </div>
         </details>
+        <div style="text-align:right">
+          <button type="button" class="btn btn-ghost btn-sm" id="ls-open-hub-btn" style="color:var(--accent);font-size:12px">Need chapter / lecture video details? Open Subject Hub →</button>
+        </div>
       </form>`,
       `<button class="btn" data-action="close-modal">Cancel</button>
        <button class="btn btn-primary" type="submit" form="log-session-form">Save Study</button>`
     );
+    document.getElementById('ls-open-hub-btn')?.addEventListener('click', () => {
+      const selSub = document.getElementById('ls-sub')?.value || subId;
+      closeModal();
+      window.StudySubjectHub?.open?.(selSub);
+    });
     document.getElementById('log-session-form').addEventListener('submit', e => {
       e.preventDefault();
       const fd = new FormData(e.target);
@@ -1592,6 +1600,12 @@
       if (cloudData) state.data = cloudData;
       render();
     },
+    getData: () => state.data,
+    getIndex: () => state.index,
+    getView: () => state.view,
+    getTimer: () => state.timer,
+    save: () => save(),
+    toast: (msg, type) => toast(msg, type),
     render: () => render()
   };
 

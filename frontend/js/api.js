@@ -61,6 +61,7 @@ window.StudyAPI = (function () {
     deleteChapter: (wid, cid) => request(`/workspaces/${wid}/chapters/${cid}`, { method: 'DELETE' }),
     sessions: (wid, params = '') => request(`/workspaces/${wid}/sessions${params}`),
     createSession: (wid, body) => request(`/workspaces/${wid}/sessions`, { method: 'POST', body }),
+    updateSession: (wid, sid, body) => request(`/workspaces/${wid}/sessions/${sid}`, { method: 'PATCH', body }),
     deleteSession: (wid, sid) => request(`/workspaces/${wid}/sessions/${sid}`, { method: 'DELETE' }),
     setCompletion: (wid, body) => request(`/workspaces/${wid}/completions`, { method: 'PUT', body }),
 

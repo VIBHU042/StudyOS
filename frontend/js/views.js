@@ -201,12 +201,12 @@ window.StudyViews = (function () {
                       ${done ? I('check') : ''}
                     </button>
                     <span class="subject-dot" style="background:${esc(sub.color)}"></span>
-                    <div style="min-width:0;flex:1">
+                    <div style="min-width:0;flex:1;cursor:pointer" data-sh="open-hub" data-subid="${esc(sub.id)}" title="Open ${esc(sub.name)} Study Hub (chapters, video progress &amp; practice)">
                       <div class="row" style="gap:4px">
-                        <span class="item-title ${done ? 'done' : ''}">${esc(sub.name)}</span>
-                        <button type="button" class="btn btn-ghost btn-icon btn-sm" style="width:24px;height:24px;padding:2px" data-action="edit-subject" data-id="${esc(sub.id)}" title="Edit daily target" aria-label="Edit ${esc(sub.name)} target">${I('edit')}</button>
+                        <span class="item-title ${done ? 'done' : ''}" style="text-decoration:none">${esc(sub.name)}</span>
+                        <button type="button" class="btn btn-ghost btn-icon btn-sm" style="width:24px;height:24px;padding:2px" data-action="edit-subject" data-id="${esc(sub.id)}" title="Edit daily target" aria-label="Edit ${esc(sub.name)} target" onclick="event.stopPropagation()">${I('edit')}</button>
                       </div>
-                      <div class="item-meta mono">${S.hm(subMin)} / ${S.hm(sub.dailyMinutes)} target</div>
+                      <div class="item-meta mono">${S.hm(subMin)} / ${S.hm(sub.dailyMinutes)} target · <span style="color:var(--accent)">Log details →</span></div>
                       <div class="progress ${subPct >= 100 ? 'ok' : ''}" style="margin-top:6px;max-width:260px">
                         <span style="width:${subPct}%"></span>
                       </div>

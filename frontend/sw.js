@@ -1,5 +1,5 @@
 // StudyOS Service Worker — network-first for HTML/JS/CSS/API/auth/realtime, cache fallback when offline
-const CACHE_NAME = 'studyos-v4.9.2-import-500-fix';
+const CACHE_NAME = 'studyos-v4.10-chapter-logging';
 const CORE_ASSETS = [
   '/manifest.webmanifest',
   '/assets/icon-192.png',

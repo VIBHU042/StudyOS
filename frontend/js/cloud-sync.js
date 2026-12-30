@@ -43,13 +43,13 @@ window.StudyCloudSync = (function () {
     }
 
     const freezesList = Array.isArray(exp.streakFreezes) ? exp.streakFreezes : [];
-    const holidays = freezesList.filter(f => f.kind === 'holiday' || f.localDate).map(f => f.localDate).filter(Boolean);
+    const holidays = freezesList.filter(f => f.kind === 'holiday' || f.targetDate || f.localDate).map(f => f.targetDate || f.localDate).filter(Boolean);
     const weekStart = (() => {
       const d = new Date();
       d.setDate(d.getDate() - d.getDay());
       return d.toISOString().slice(0, 10);
     })();
-    const usedThisWeek = freezesList.filter(f => (f.localDate || '') >= weekStart).length;
+    const usedThisWeek = freezesList.filter(f => (f.targetDate || f.localDate || '') >= weekStart).length;
 
     return {
       version: 2,
@@ -75,19 +75,28 @@ window.StudyCloudSync = (function () {
         name: c.name,
         status: c.status || 'In Progress',
         confidence: Number(c.confidence) || 3,
+        lectureTotalMin: Math.max(0, Math.round(Number(c.lectureTotalMin) || 0)),
+        practiceTarget: Math.max(0, Math.round(Number(c.practiceTarget) || 0)),
         notes: c.notes || '',
         url: c.resourceUrl || '',
-        lastVideoTimestampSec: Number(c.lastVideoTimestampSec) || 0
+        lastVideoTimestampSec: Math.max(0, Math.round(Number(c.lastVideoTimestampSec) || 0)),
+        createdAt: c.createdAt ? new Date(c.createdAt).getTime() : Date.now()
       })),
       sessions: (exp.sessions || []).map(s => ({
         id: s.id,
         date: s.localDate,
         subjectId: s.subjectId || 'general',
+        chapterId: s.chapterId || null,
         chapter: s.chapterName || '',
         activity: s.activity || 'Study',
-        minutes: Number(s.minutes) || 0,
-        questions: Number(s.questions) || 0,
-        correct: Number(s.correct) || 0,
+        minutes: Math.max(0, Math.round(Number(s.minutes) || 0)),
+        durationSec: Math.max(0, Math.round(Number(s.durationSec) || 0)),
+        questions: Math.max(0, Math.round(Number(s.questions) || 0)),
+        correct: Math.max(0, Math.round(Number(s.correct) || 0)),
+        incorrect: Math.max(0, Math.round(Number(s.incorrect) || 0)),
+        unanswered: Math.max(0, Math.round(Number(s.unanswered) || 0)),
+        lectureStartSec: s.lectureStartSec != null ? Math.max(0, Math.round(Number(s.lectureStartSec))) : null,
+        lectureEndSec: s.lectureEndSec != null ? Math.max(0, Math.round(Number(s.lectureEndSec))) : null,
         notes: s.notes || '',
         source: s.source || 'manual',
         createdAt: s.createdAt ? new Date(s.createdAt).getTime() : Date.now()
@@ -240,7 +249,7 @@ window.StudyCloudSync = (function () {
       }
     }
 
-    // 4. Chapters (add / update status/notes / delete)
+    // 4. Chapters (add / update status/notes/length/vpos/url / delete)
     const prevCh = new Map((prev.chapters || []).map(c => [c.id, c]));
     const nextChIds = new Set((next.chapters || []).map(c => c.id));
     for (const c of (next.chapters || [])) {
@@ -251,40 +260,94 @@ window.StudyCloudSync = (function () {
           name: c.name,
           status: c.status || 'In Progress',
           confidence: Number(c.confidence) || 3,
+          lectureTotalMin: Math.max(0, Math.round(Number(c.lectureTotalMin) || 0)),
+          lastVideoTimestampSec: Math.max(0, Math.round(Number(c.lastVideoTimestampSec) || 0)),
+          practiceTarget: Math.max(0, Math.round(Number(c.practiceTarget) || 0)),
           notes: c.notes || '',
           resourceUrl: c.url || ''
         });
-      } else if (old.status !== c.status || old.notes !== c.notes || old.name !== c.name || old.confidence !== c.confidence) {
-        await api.updateChapter(wid, c.id, { status: c.status, notes: c.notes, name: c.name, confidence: Number(c.confidence) || 3 });
+      } else if (
+        old.status !== c.status ||
+        old.notes !== c.notes ||
+        old.name !== c.name ||
+        old.confidence !== c.confidence ||
+        old.lectureTotalMin !== c.lectureTotalMin ||
+        old.lastVideoTimestampSec !== c.lastVideoTimestampSec ||
+        old.url !== c.url
+      ) {
+        await api.updateChapter(wid, c.id, {
+          status: c.status,
+          notes: c.notes,
+          name: c.name,
+          confidence: Number(c.confidence) || 3,
+          lectureTotalMin: Math.max(0, Math.round(Number(c.lectureTotalMin) || 0)),
+          lastVideoTimestampSec: Math.max(0, Math.round(Number(c.lastVideoTimestampSec) || 0)),
+          resourceUrl: c.url || ''
+        });
       }
     }
     for (const old of (prev.chapters || [])) {
       if (!nextChIds.has(old.id)) await api.deleteChapter(wid, old.id).catch(() => {});
     }
 
-    // 5. Study Sessions (add / delete)
-    const prevSes = new Set((prev.sessions || []).map(s => s.id));
+    // 5. Study Sessions (add / edit / delete)
+    const prevSesMap = new Map((prev.sessions || []).map(s => [s.id, s]));
     const nextSes = new Set((next.sessions || []).map(s => s.id));
     for (const s of (next.sessions || [])) {
-      if (!prevSes.has(s.id)) {
+      const old = prevSesMap.get(s.id);
+      if (!old) {
         const payload = {
           clientId: `ui:${s.id}`,
           deviceId: DEVICE_ID,
           subjectId: s.subjectId || null,
+          chapterId: s.chapterId || null,
           chapterName: s.chapter || '',
           localDate: s.date,
           activity: s.activity || 'Study',
-          minutes: Math.max(1, Math.round(Number(s.minutes) || 1)),
+          minutes: Math.max(0, Math.round(Number(s.minutes) || 0)),
           questions: Math.max(0, Math.round(Number(s.questions) || 0)),
           correct: Math.max(0, Math.round(Number(s.correct) || 0)),
-          notes: s.notes || ''
+          incorrect: Math.max(0, Math.round(Number(s.incorrect) || 0)),
+          unanswered: Math.max(0, Math.round(Number(s.unanswered) || 0)),
+          lectureStartSec: s.lectureStartSec != null ? Math.max(0, Math.round(Number(s.lectureStartSec))) : null,
+          lectureEndSec: s.lectureEndSec != null ? Math.max(0, Math.round(Number(s.lectureEndSec))) : null,
+          notes: s.notes || '',
+          source: s.source || 'manual'
         };
+        if (payload.minutes < 1) payload.minutes = 1;
         try { await api.createSession(wid, payload); }
         catch (err) {
           if (offline && (!navigator.onLine || err.status >= 500 || !err.status)) {
             offline.enqueue({ type: 'session', workspaceId: wid, clientId: payload.clientId, payload });
           } else { throw err; }
         }
+      } else if (
+        old.minutes !== s.minutes ||
+        old.questions !== s.questions ||
+        old.correct !== s.correct ||
+        old.incorrect !== s.incorrect ||
+        old.unanswered !== s.unanswered ||
+        old.lectureStartSec !== s.lectureStartSec ||
+        old.lectureEndSec !== s.lectureEndSec ||
+        old.activity !== s.activity ||
+        old.chapter !== s.chapter ||
+        old.chapterId !== s.chapterId ||
+        old.notes !== s.notes
+      ) {
+        await api.updateSession(wid, s.id, {
+          subjectId: s.subjectId || null,
+          chapterId: s.chapterId || null,
+          chapterName: s.chapter || '',
+          activity: s.activity || 'Study',
+          minutes: Math.max(1, Math.round(Number(s.minutes) || 1)),
+          questions: Math.max(0, Math.round(Number(s.questions) || 0)),
+          correct: Math.max(0, Math.round(Number(s.correct) || 0)),
+          incorrect: Math.max(0, Math.round(Number(s.incorrect) || 0)),
+          unanswered: Math.max(0, Math.round(Number(s.unanswered) || 0)),
+          lectureStartSec: s.lectureStartSec != null ? Math.max(0, Math.round(Number(s.lectureStartSec))) : null,
+          lectureEndSec: s.lectureEndSec != null ? Math.max(0, Math.round(Number(s.lectureEndSec))) : null,
+          notes: s.notes || ''
+        }).catch(() => {});
       }
     }
     for (const old of (prev.sessions || [])) {

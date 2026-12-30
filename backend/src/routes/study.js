@@ -5,7 +5,7 @@ const { requireAuth, requireWorkspace } = require('../middleware/auth');
 const { validateBody, asyncHandler } = require('../middleware/validate');
 const { calculateSessionXp } = require('../services/gamificationService');
 const { slugify, toLocalYMD } = require('../utils/dates');
-const { notFound } = require('../utils/errors');
+const { badRequest, notFound } = require('../utils/errors');
 const { emitWorkspaceSync } = require('../services/activeTimerService');
 
 const router = express.Router({ mergeParams: true });
@@ -99,10 +99,12 @@ router.get('/chapters', asyncHandler(async (req, res) => {
 
 router.post('/chapters', validateBody(chapterSchema), asyncHandler(async (req, res) => {
   const prisma = getPrisma();
+  const sub = await prisma.subject.findFirst({ where: { id: req.body.subjectId, workspaceId: req.workspace.id } });
+  if (!sub) throw badRequest('Selected subject does not belong to this workspace.');
   const chapter = await prisma.chapter.create({
     data: {
       workspaceId: req.workspace.id,
-      subjectId: req.body.subjectId,
+      subjectId: sub.id,
       name: req.body.name.trim(),
       status: req.body.status || 'In Progress',
       confidence: req.body.confidence || 3,
@@ -113,6 +115,11 @@ router.post('/chapters', validateBody(chapterSchema), asyncHandler(async (req, r
       resourceUrl: req.body.resourceUrl || ''
     }
   });
+  emitWorkspaceSync(req.app.get('io'), req.user.id, {
+    workspaceId: req.workspace.id,
+    sourceDeviceId: req.headers['x-studyos-device-id'] || null,
+    reason: 'chapter_created'
+  });
   res.status(201).json({ chapter });
 }));
 
@@ -122,9 +129,20 @@ router.patch('/chapters/:chapterId', asyncHandler(async (req, res) => {
   if (!ch) throw notFound('Chapter not found');
   const allowed = {};
   ['name', 'status', 'confidence', 'lectureTotalMin', 'lastVideoTimestampSec', 'practiceTarget', 'notes', 'resourceUrl'].forEach(k => {
-    if (req.body[k] !== undefined) allowed[k] = req.body[k];
+    if (req.body[k] !== undefined) {
+      if (['confidence', 'lectureTotalMin', 'lastVideoTimestampSec', 'practiceTarget'].includes(k)) {
+        allowed[k] = Math.max(0, Math.round(Number(req.body[k]) || 0));
+      } else {
+        allowed[k] = req.body[k];
+      }
+    }
   });
   const chapter = await prisma.chapter.update({ where: { id: ch.id }, data: allowed });
+  emitWorkspaceSync(req.app.get('io'), req.user.id, {
+    workspaceId: req.workspace.id,
+    sourceDeviceId: req.headers['x-studyos-device-id'] || null,
+    reason: 'chapter_updated'
+  });
   res.json({ chapter });
 }));
 
@@ -133,6 +151,11 @@ router.delete('/chapters/:chapterId', asyncHandler(async (req, res) => {
   const ch = await prisma.chapter.findFirst({ where: { id: req.params.chapterId, workspaceId: req.workspace.id } });
   if (!ch) throw notFound('Chapter not found');
   await prisma.chapter.delete({ where: { id: ch.id } });
+  emitWorkspaceSync(req.app.get('io'), req.user.id, {
+    workspaceId: req.workspace.id,
+    sourceDeviceId: req.headers['x-studyos-device-id'] || null,
+    reason: 'chapter_deleted'
+  });
   res.json({ ok: true });
 }));
 
@@ -147,6 +170,25 @@ const sessionSchema = z.object({
   minutes: z.number().int().min(1).max(720),
   questions: z.number().int().min(0).max(500).default(0),
   correct: z.number().int().min(0).max(500).default(0),
+  incorrect: z.number().int().min(0).max(500).optional(),
+  unanswered: z.number().int().min(0).max(500).optional(),
+  lectureStartSec: z.number().int().min(0).nullable().optional(),
+  lectureEndSec: z.number().int().min(0).nullable().optional(),
+  notes: z.string().max(2000).optional(),
+  source: z.string().max(40).optional()
+});
+
+const patchSessionSchema = z.object({
+  subjectId: z.string().nullable().optional(),
+  chapterId: z.string().nullable().optional(),
+  chapterName: z.string().max(120).optional(),
+  localDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  activity: z.string().min(1).max(60).optional(),
+  minutes: z.number().int().min(1).max(720).optional(),
+  questions: z.number().int().min(0).max(500).optional(),
+  correct: z.number().int().min(0).max(500).optional(),
+  incorrect: z.number().int().min(0).max(500).optional(),
+  unanswered: z.number().int().min(0).max(500).optional(),
   lectureStartSec: z.number().int().min(0).nullable().optional(),
   lectureEndSec: z.number().int().min(0).nullable().optional(),
   notes: z.string().max(2000).optional()
@@ -169,6 +211,10 @@ router.post('/sessions', validateBody(sessionSchema), asyncHandler(async (req, r
   const prisma = getPrisma();
   const localDate = req.body.localDate || toLocalYMD(new Date(), req.user.timezone);
 
+  if (req.body.lectureStartSec != null && req.body.lectureEndSec != null && req.body.lectureEndSec < req.body.lectureStartSec) {
+    throw badRequest('Video end time must be at or after video start time.');
+  }
+
   const result = await prisma.$transaction(async (tx) => {
     if (req.body.clientId) {
       const existing = await tx.studySession.findUnique({
@@ -178,12 +224,16 @@ router.post('/sessions', validateBody(sessionSchema), asyncHandler(async (req, r
     }
 
     const correct = Math.min(req.body.questions, req.body.correct);
-    const incorrect = Math.max(0, req.body.questions - correct);
+    const incorrect = req.body.incorrect != null
+      ? Math.max(0, Math.min(req.body.questions, req.body.incorrect))
+      : Math.max(0, req.body.questions - correct);
+    const unanswered = req.body.unanswered != null ? Math.max(0, req.body.unanswered) : 0;
+    const source = ['manual', 'focus', 'timer', 'migration'].includes(req.body.source) ? req.body.source : 'manual';
     const xpAwarded = calculateSessionXp({
       minutes: req.body.minutes,
       questions: req.body.questions,
       correct,
-      source: 'manual'
+      source
     });
 
     let validSubjectId = null;
@@ -199,7 +249,7 @@ router.post('/sessions', validateBody(sessionSchema), asyncHandler(async (req, r
       if (ch) {
         validChapterId = ch.id;
         chapterName = ch.name;
-        if (req.body.lectureEndSec && req.body.lectureEndSec > ch.lastVideoTimestampSec) {
+        if (req.body.lectureEndSec != null && req.body.lectureEndSec > ch.lastVideoTimestampSec) {
           await tx.chapter.update({
             where: { id: ch.id },
             data: { lastVideoTimestampSec: req.body.lectureEndSec }
@@ -222,10 +272,11 @@ router.post('/sessions', validateBody(sessionSchema), asyncHandler(async (req, r
         questions: req.body.questions,
         correct,
         incorrect,
+        unanswered,
         lectureStartSec: req.body.lectureStartSec ?? null,
         lectureEndSec: req.body.lectureEndSec ?? null,
         notes: req.body.notes || '',
-        source: 'manual',
+        source,
         xpAwarded
       }
     });
@@ -254,6 +305,111 @@ router.post('/sessions', validateBody(sessionSchema), asyncHandler(async (req, r
     });
   }
   res.status(result.deduplicated ? 200 : 201).json(result);
+}));
+
+router.patch('/sessions/:sessionId', validateBody(patchSessionSchema), asyncHandler(async (req, res) => {
+  const prisma = getPrisma();
+  const existing = await prisma.studySession.findFirst({ where: { id: req.params.sessionId, workspaceId: req.workspace.id } });
+  if (!existing) throw notFound('Session not found');
+
+  const nextStart = req.body.lectureStartSec !== undefined ? req.body.lectureStartSec : existing.lectureStartSec;
+  const nextEnd = req.body.lectureEndSec !== undefined ? req.body.lectureEndSec : existing.lectureEndSec;
+  if (nextStart != null && nextEnd != null && nextEnd < nextStart) {
+    throw badRequest('Video end time must be at or after video start time.');
+  }
+
+  const minutes = req.body.minutes ?? existing.minutes;
+  const questions = req.body.questions ?? existing.questions;
+  const correct = Math.min(questions, req.body.correct ?? existing.correct);
+  const incorrect = req.body.incorrect != null
+    ? Math.max(0, Math.min(questions, req.body.incorrect))
+    : Math.max(0, questions - correct);
+  const unanswered = req.body.unanswered != null ? Math.max(0, req.body.unanswered) : existing.unanswered;
+  const activity = req.body.activity ?? existing.activity;
+  const localDate = req.body.localDate ?? existing.localDate;
+  const xpAwarded = calculateSessionXp({ minutes, questions, correct, source: existing.source || 'manual' });
+
+  let validSubjectId = existing.subjectId;
+  if (req.body.subjectId !== undefined) {
+    if (!req.body.subjectId) {
+      validSubjectId = null;
+    } else {
+      const sub = await prisma.subject.findFirst({ where: { id: req.body.subjectId, workspaceId: req.workspace.id } });
+      if (!sub) throw badRequest('Subject not found in workspace.');
+      validSubjectId = sub.id;
+    }
+  }
+
+  let validChapterId = existing.chapterId;
+  let chapterName = req.body.chapterName !== undefined ? req.body.chapterName : existing.chapterName;
+  if (req.body.chapterId !== undefined) {
+    if (!req.body.chapterId) {
+      validChapterId = null;
+    } else {
+      const ch = await prisma.chapter.findFirst({ where: { id: req.body.chapterId, workspaceId: req.workspace.id } });
+      if (ch) {
+        validChapterId = ch.id;
+        chapterName = ch.name;
+      }
+    }
+  }
+
+  const updated = await prisma.$transaction(async (tx) => {
+    const session = await tx.studySession.update({
+      where: { id: existing.id },
+      data: {
+        subjectId: validSubjectId,
+        chapterId: validChapterId,
+        chapterName,
+        localDate,
+        activity,
+        minutes,
+        durationSec: minutes * 60,
+        questions,
+        correct,
+        incorrect,
+        unanswered,
+        lectureStartSec: nextStart ?? null,
+        lectureEndSec: nextEnd ?? null,
+        notes: req.body.notes !== undefined ? req.body.notes : existing.notes,
+        xpAwarded
+      }
+    });
+
+    if (validChapterId && nextEnd != null) {
+      const ch = await tx.chapter.findFirst({ where: { id: validChapterId, workspaceId: req.workspace.id } });
+      if (ch && nextEnd > ch.lastVideoTimestampSec) {
+        await tx.chapter.update({
+          where: { id: ch.id },
+          data: { lastVideoTimestampSec: nextEnd }
+        });
+      }
+    }
+
+    await tx.xpLedger.upsert({
+      where: { idempotencyKey: `session:${session.id}` },
+      update: { xp: xpAwarded, localDate, reason: `Session: ${minutes}m · ${activity}` },
+      create: {
+        workspaceId: req.workspace.id,
+        idempotencyKey: `session:${session.id}`,
+        localDate,
+        xp: xpAwarded,
+        type: 'earn',
+        reason: `Session: ${minutes}m · ${activity}`,
+        refType: 'study_session',
+        refId: session.id
+      }
+    });
+
+    return session;
+  });
+
+  emitWorkspaceSync(req.app.get('io'), req.user.id, {
+    workspaceId: req.workspace.id,
+    sourceDeviceId: req.headers['x-studyos-device-id'] || null,
+    reason: 'session_updated'
+  });
+  res.json({ session: updated, xpAwarded });
 }));
 
 router.delete('/sessions/:sessionId', asyncHandler(async (req, res) => {
