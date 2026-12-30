@@ -198,14 +198,7 @@ router.get('/rooms/:roomId/messages', requireAuth, asyncHandler(async (req, res)
 // DIRECT & GROUP MESSAGES + STICKERS
 // ============================================================
 router.get('/conversations', requireAuth, asyncHandler(async (req, res) => {
-  const conversations = await getPrisma().conversation.findMany({
-    where: { members: { some: { userId: req.user.id } } },
-    include: {
-      members: { include: { user: { select: { id: true, name: true, username: true, studyOsId: true, isOnline: true, profile: true } } } },
-      messages: { orderBy: { createdAt: 'desc' }, take: 1 }
-    },
-    orderBy: { updatedAt: 'desc' }
-  });
+  const conversations = await msgService.listConversationsForUser(getPrisma(), req.user.id);
   res.json({ conversations });
 }));
 
@@ -222,21 +215,64 @@ router.post('/conversations/group', requireAuth, asyncHandler(async (req, res) =
 router.get('/conversations/:conversationId/messages', requireAuth, asyncHandler(async (req, res) => {
   const prisma = getPrisma();
   await msgService.assertConversationAccess(prisma, req.params.conversationId, req.user.id);
-  const messages = await prisma.message.findMany({
-    where: { conversationId: req.params.conversationId, deletedAt: null },
+  const take = Math.min(100, Math.max(10, Number(req.query.limit) || 60));
+  const beforeRaw = req.query.before ? new Date(String(req.query.before)) : null;
+  const where = {
+    conversationId: req.params.conversationId,
+    deletedAt: null,
+    ...(beforeRaw && !Number.isNaN(beforeRaw.getTime()) ? { createdAt: { lt: beforeRaw } } : {})
+  };
+  const rawMessages = await prisma.message.findMany({
+    where,
     include: { sender: { select: { id: true, name: true, username: true, studyOsId: true, profile: true } }, sticker: true, reactions: true },
     orderBy: { createdAt: 'desc' },
-    take: 60
+    take: take + 1
   });
-  res.json({ messages: messages.reverse() });
+  const hasMore = rawMessages.length > take;
+  const messages = (hasMore ? rawMessages.slice(0, take) : rawMessages).reverse();
+
+  if (!beforeRaw) {
+    await msgService.markConversationRead(prisma, { conversationId: req.params.conversationId, userId: req.user.id }).catch(() => {});
+  }
+  res.json({ messages, hasMore });
 }));
 
+const markReadHandler = asyncHandler(async (req, res) => {
+  const result = await msgService.markConversationRead(getPrisma(), {
+    conversationId: req.params.conversationId,
+    userId: req.user.id
+  });
+  const io = req.app.get('io');
+  if (io) io.to(`conv:${req.params.conversationId}`).emit('conv:read', result);
+  res.json(result);
+});
+router.post('/conversations/:conversationId/read', requireAuth, markReadHandler);
+router.patch('/conversations/:conversationId/read', requireAuth, markReadHandler);
+
 router.post('/messages', requireAuth, asyncHandler(async (req, res) => {
-  const message = await msgService.sendMessage(getPrisma(), { senderId: req.user.id, ...req.body });
+  const prisma = getPrisma();
+  const message = await msgService.sendMessage(prisma, { senderId: req.user.id, ...req.body });
   const io = req.app.get('io');
   if (io) {
     const channel = message.roomId ? `room:${message.roomId}` : message.conversationId ? `conv:${message.conversationId}` : null;
     if (channel) io.to(channel).emit('message:new', message);
+    if (message.conversationId && prisma.conversationMember?.findMany) {
+      const members = await prisma.conversationMember.findMany({ where: { conversationId: message.conversationId } }).catch(() => []);
+      for (const m of members) {
+        if (m.userId !== req.user.id) {
+          io.to(`user:${m.userId}`).emit('conv:updated', {
+            conversationId: message.conversationId,
+            lastMessage: {
+              id: message.id,
+              body: message.body || '',
+              senderId: message.senderId,
+              stickerId: message.stickerId || null,
+              createdAt: message.createdAt
+            }
+          });
+        }
+      }
+    }
   }
   res.status(201).json({ message });
 }));

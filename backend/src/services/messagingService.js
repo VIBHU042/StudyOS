@@ -111,7 +111,144 @@ async function sendMessage(prisma, { senderId, roomId, conversationId, body, sti
     }).catch(() => {});
   }
 
+  if (conversationId && prisma.conversation?.update) {
+    await prisma.conversation.update({
+      where: { id: conversationId },
+      data: { updatedAt: new Date() }
+    }).catch(() => {});
+  }
+
   return msg;
+}
+
+async function markConversationRead(prisma, { conversationId, userId }) {
+  await assertConversationAccess(prisma, conversationId, userId);
+  const readAt = new Date();
+  if (prisma.conversationMember?.updateMany) {
+    await prisma.conversationMember.updateMany({
+      where: { conversationId, userId },
+      data: { lastReadAt: readAt }
+    });
+  }
+  return { conversationId, userId, lastReadAt: readAt.toISOString() };
+}
+
+function buildPublicStudySummary(user) {
+  if (!user) return null;
+  const priv = user.privacy || {};
+  const out = {};
+  if (priv.showExamTargets !== false && user.profile?.targetYear) {
+    out.targetYear = user.profile.targetYear;
+  }
+  if (priv.showExamTargets !== false && Array.isArray(user.profile?.examTrackIds) && user.profile.examTrackIds.length) {
+    out.examTrackIds = user.profile.examTrackIds;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+async function listConversationsForUser(prisma, userId) {
+  const conversations = await prisma.conversation.findMany({
+    where: { members: { some: { userId } } },
+    include: {
+      members: {
+        include: {
+          user: {
+            select: {
+              id: true,
+              name: true,
+              username: true,
+              studyOsId: true,
+              isOnline: true,
+              lastSeenAt: true,
+              profile: true,
+              privacy: true
+            }
+          }
+        }
+      },
+      messages: {
+        where: { deletedAt: null },
+        orderBy: { createdAt: 'desc' },
+        take: 1,
+        include: { sticker: { select: { id: true, label: true } } }
+      }
+    },
+    orderBy: { updatedAt: 'desc' }
+  });
+
+  const enriched = await Promise.all(conversations.map(async (conv) => {
+    const myMember = (conv.members || []).find(m => m.userId === userId);
+    const otherMember = conv.type === 'direct'
+      ? (conv.members || []).find(m => m.userId !== userId) || null
+      : null;
+
+    let unreadCount = 0;
+    if (prisma.message?.count && myMember?.lastReadAt) {
+      unreadCount = await prisma.message.count({
+        where: {
+          conversationId: conv.id,
+          deletedAt: null,
+          senderId: { not: userId },
+          createdAt: { gt: myMember.lastReadAt }
+        }
+      }).catch(() => 0);
+    }
+
+    const latest = Array.isArray(conv.messages) && conv.messages[0] ? conv.messages[0] : null;
+    const lastMessage = latest ? {
+      id: latest.id,
+      body: latest.body || '',
+      senderId: latest.senderId,
+      stickerId: latest.stickerId || null,
+      stickerLabel: latest.sticker?.label || null,
+      createdAt: latest.createdAt
+    } : null;
+
+    // Strip raw privacy object; expose only safe fields
+    const safeMembers = (conv.members || []).map((m) => {
+      const u = m.user;
+      if (!u) return m;
+      const isPrivate = u.privacy?.profileVisibility === 'private';
+      const studySummary = buildPublicStudySummary(u);
+      return {
+        id: m.id,
+        conversationId: m.conversationId,
+        userId: m.userId,
+        role: m.role,
+        lastReadAt: m.lastReadAt,
+        joinedAt: m.joinedAt,
+        user: {
+          id: u.id,
+          name: u.name,
+          username: u.username,
+          studyOsId: u.studyOsId,
+          isOnline: isPrivate ? false : Boolean(u.isOnline),
+          lastSeenAt: isPrivate ? null : u.lastSeenAt,
+          profile: u.profile || null,
+          studySummary
+        }
+      };
+    });
+
+    const otherSafe = otherMember ? safeMembers.find(m => m.userId === otherMember.userId)?.user || null : null;
+
+    return {
+      id: conv.id,
+      type: conv.type,
+      name: conv.name,
+      icon: conv.icon,
+      ownerId: conv.ownerId,
+      createdAt: conv.createdAt,
+      updatedAt: conv.updatedAt,
+      members: safeMembers,
+      messages: latest ? [lastMessage] : [],
+      lastMessage,
+      unreadCount,
+      otherUser: otherSafe
+    };
+  }));
+
+  return enriched;
 }
 
 async function toggleReaction(prisma, { messageId, userId, emoji }) {
@@ -171,6 +308,8 @@ module.exports = {
   createGroupConversation,
   assertRoomAccess,
   assertConversationAccess,
+  listConversationsForUser,
+  markConversationRead,
   sendMessage,
   toggleReaction,
   editMessage,

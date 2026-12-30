@@ -15,6 +15,25 @@
     editingMsgId: null,
     convId: null,
     mobileConvOpen: false,
+    dmSearch: '',
+    dmShowSearchBar: false,
+    dmInChatSearch: '',
+    dmInfoOpen: (() => {
+      try {
+        const saved = localStorage.getItem('studyos.dm.infoOpen');
+        if (saved === '0') return false;
+        if (saved === '1') return true;
+      } catch (_) {}
+      return typeof window !== 'undefined' ? window.innerWidth >= 1280 : true;
+    })(),
+    dmInfoData: null,
+    dmInfoLoading: false,
+    dmHasMore: false,
+    dmLoadingMore: false,
+    dmReplyTo: null,
+    dmTypingName: '',
+    dmLastTypingSentAt: 0,
+    dmTypingStopTimer: null,
     conversations: [],
     convMessages: [],
     friendsData: { friends: [], incoming: [], outgoing: [], blocked: [] },
@@ -99,6 +118,9 @@
       const v = b.dataset.view;
       b.classList.toggle('active', v === view || (view === 'friend-profile' && v === 'friends') || (view === 'room' && v === 'rooms'));
     });
+    if (view !== 'messages') {
+      document.body.classList.remove('dm-thread-open');
+    }
   }
 
   function closeSocialModal() { if (modalRoot) modalRoot.innerHTML = ''; }
@@ -235,6 +257,23 @@ npm run dev</pre>
         }
         if (S.view === 'friends') renderFriends();
       }
+      let touched = false;
+      for (const c of (S.conversations || [])) {
+        for (const m of (c.members || [])) {
+          if (m.user?.studyOsId === p.studyOsId) {
+            m.user.isOnline = p.isOnline;
+            touched = true;
+          }
+        }
+        if (c.otherUser?.studyOsId === p.studyOsId) {
+          c.otherUser.isOnline = p.isOnline;
+          touched = true;
+        }
+      }
+      if (touched && S.view === 'messages') {
+        refreshDmSidebarOnly();
+        refreshDmHeaderStatusOnly();
+      }
     });
 
     rt.on('message:new', (msg) => {
@@ -243,11 +282,65 @@ npm run dev</pre>
           S.roomMessages.push(msg);
           renderRoomChatFeed();
         }
-      } else if (S.view === 'messages' && msg.conversationId && msg.conversationId === S.convId) {
-        if (!S.convMessages.some(m => m.id === msg.id)) {
-          S.convMessages.push(msg);
-          renderConvChatFeed();
+      } else if (msg.conversationId) {
+        // Update conversation preview in sidebar
+        const conv = S.conversations.find(c => c.id === msg.conversationId);
+        if (conv) {
+          conv.lastMessage = {
+            id: msg.id,
+            body: msg.body || '',
+            senderId: msg.senderId,
+            stickerId: msg.stickerId || null,
+            createdAt: msg.createdAt
+          };
+          conv.updatedAt = msg.createdAt || new Date().toISOString();
         }
+        if (S.view === 'messages' && msg.conversationId === S.convId) {
+          const meId = sess()?.getUser()?.id;
+          // Reconcile optimistic pending message if same sender & body
+          const optIdx = S.convMessages.findIndex(m =>
+            m._pending && m.senderId === msg.senderId && String(m.body || '').trim() === String(msg.body || '').trim()
+          );
+          if (optIdx !== -1) {
+            S.convMessages[optIdx] = msg;
+          } else if (!S.convMessages.some(m => m.id === msg.id)) {
+            S.convMessages.push(msg);
+          }
+          if (conv) conv.unreadCount = 0;
+          if (msg.senderId !== meId) {
+            S.dmTypingName = '';
+            updateDmTypingIndicator();
+            rt.emit('conv:read', { conversationId: S.convId });
+          }
+          renderConvChatFeed(true);
+          refreshDmSidebarOnly();
+        } else if (conv && msg.senderId !== sess()?.getUser()?.id) {
+          conv.unreadCount = (Number(conv.unreadCount) || 0) + 1;
+          S.conversations.sort((a, b) => new Date(b.updatedAt || 0) - new Date(a.updatedAt || 0));
+          if (S.view === 'messages') refreshDmSidebarOnly();
+        }
+      }
+    });
+
+    rt.on('conv:updated', (p) => {
+      if (!p?.conversationId) return;
+      const conv = S.conversations.find(c => c.id === p.conversationId);
+      if (conv) {
+        if (p.lastMessage) {
+          conv.lastMessage = p.lastMessage;
+          conv.updatedAt = p.lastMessage.createdAt || new Date().toISOString();
+        }
+        const isOpen = S.view === 'messages' && S.convId === p.conversationId && (window.innerWidth > 1024 || S.mobileConvOpen);
+        if (!isOpen && p.lastMessage?.senderId !== sess()?.getUser()?.id) {
+          conv.unreadCount = (Number(conv.unreadCount) || 0) + 1;
+        }
+        S.conversations.sort((a, b) => new Date(b.updatedAt || 0) - new Date(a.updatedAt || 0));
+        if (S.view === 'messages') refreshDmSidebarOnly();
+      } else if (S.view === 'messages') {
+        api.conversations().then(r => {
+          S.conversations = r.conversations || [];
+          refreshDmSidebarOnly();
+        }).catch(() => {});
       }
     });
 
@@ -259,14 +352,14 @@ npm run dev</pre>
       updateList(S.roomMessages);
       updateList(S.convMessages);
       if (S.view === 'room' && msg.roomId === S.roomId) renderRoomChatFeed();
-      if (S.view === 'messages' && msg.conversationId === S.convId) renderConvChatFeed();
+      if (S.view === 'messages' && msg.conversationId === S.convId) renderConvChatFeed(false);
     });
 
     rt.on('message:deleted', (p) => {
       S.roomMessages = S.roomMessages.filter(m => m.id !== p.id);
       S.convMessages = S.convMessages.filter(m => m.id !== p.id);
       if (S.view === 'room' && p.roomId === S.roomId) renderRoomChatFeed();
-      if (S.view === 'messages' && p.conversationId === S.convId) renderConvChatFeed();
+      if (S.view === 'messages' && p.conversationId === S.convId) renderConvChatFeed(false);
     });
 
     rt.on('message:reaction', (p) => {
@@ -284,17 +377,25 @@ npm run dev</pre>
         return true;
       };
       if (S.view === 'room' && patch(S.roomMessages)) renderRoomChatFeed();
-      if (S.view === 'messages' && patch(S.convMessages)) renderConvChatFeed();
+      if (S.view === 'messages' && patch(S.convMessages)) renderConvChatFeed(false);
     });
 
-    rt.on('chat:typing', (p) => {
+    const handleTypingEvent = (p) => {
       const matchRoom = S.view === 'room' && p.roomId && p.roomId === S.roomId;
       const matchConv = S.view === 'messages' && p.conversationId && p.conversationId === S.convId;
       if (!matchRoom && !matchConv) return;
-      S.typingText = p.isTyping ? `${p.user?.name || 'Someone'} is typing…` : '';
-      const el = document.getElementById('social-typing-ind');
-      if (el) el.textContent = S.typingText;
-    });
+      if (matchRoom) {
+        S.typingText = p.isTyping ? `${p.user?.name || 'Someone'} is typing…` : '';
+        const el = document.getElementById('social-typing-ind');
+        if (el) el.textContent = S.typingText;
+      } else {
+        S.dmTypingName = p.isTyping ? (p.user?.name || 'Friend') : '';
+        updateDmTypingIndicator();
+      }
+    };
+    rt.on('chat:typing', handleTypingEvent);
+    rt.on('dm:typing', (p) => handleTypingEvent({ ...p, isTyping: true }));
+    rt.on('dm:stop_typing', (p) => handleTypingEvent({ ...p, isTyping: false }));
 
     rt.on('timer:lap_saved', () => {
       if (S.view === 'room') loadPersonalTimerData().then(() => renderRoomTimerPanel());
@@ -1096,11 +1197,96 @@ npm run dev</pre>
     });
   }
 
-  // ---- VIEW 5: MESSAGES (Direct & Group) ----
+  // ---- VIEW 5: MESSAGES (Flagship 3-Pane Desktop + Native Mobile Chat) ----
+  const DM_STARTER_CHIPS = [
+    'Ready for a study sprint?',
+    'What chapter are you doing?',
+    'Want to join a Focus Room?',
+    'Starting Pomodoro'
+  ];
+
+  function dmIcon(name) {
+    const svgs = {
+      search: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>',
+      plus: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+      info: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>',
+      back: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>',
+      send: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>',
+      smile: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><path d="M9 9h.01M15 9h.01"/></svg>',
+      down: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>',
+      copy: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
+      reply: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 17 4 12 9 7"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/></svg>',
+      trash: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>',
+      link: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>',
+      close: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>'
+    };
+    return svgs[name] || '';
+  }
+
+  function formatRelTime(ts) {
+    if (!ts) return '';
+    const d = new Date(ts);
+    if (Number.isNaN(d.getTime())) return '';
+    const now = new Date();
+    const diffMs = now.getTime() - d.getTime();
+    if (diffMs < 60000) return 'now';
+    if (diffMs < 3600000) return `${Math.floor(diffMs / 60000)}m`;
+    const sameDay = d.toDateString() === now.toDateString();
+    if (sameDay) return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const yest = new Date(now);
+    yest.setDate(now.getDate() - 1);
+    if (d.toDateString() === yest.toDateString()) return 'Yesterday';
+    return d.toLocaleDateString([], { day: 'numeric', month: 'short' });
+  }
+
+  function formatDayDivider(ts) {
+    const d = new Date(ts);
+    if (Number.isNaN(d.getTime())) return '';
+    const now = new Date();
+    if (d.toDateString() === now.toDateString()) return 'Today';
+    const yest = new Date(now);
+    yest.setDate(now.getDate() - 1);
+    if (d.toDateString() === yest.toDateString()) return 'Yesterday';
+    const opts = { day: 'numeric', month: 'short' };
+    if (d.getFullYear() !== now.getFullYear()) opts.year = 'numeric';
+    return d.toLocaleDateString([], opts);
+  }
+
+  function extractSharedLinks(messages) {
+    const urlRe = /https?:\/\/[^\s<>"')]+/gi;
+    const seen = new Set();
+    const links = [];
+    for (let i = messages.length - 1; i >= 0 && links.length < 8; i--) {
+      const m = messages[i];
+      if (!m?.body) continue;
+      const matches = String(m.body).match(urlRe);
+      if (!matches) continue;
+      for (const raw of matches) {
+        const clean = raw.replace(/[.,;:!?]+$/, '');
+        if (seen.has(clean)) continue;
+        seen.add(clean);
+        let host = clean;
+        try { host = new URL(clean).hostname.replace(/^www\./, ''); } catch (_) {}
+        links.push({ url: clean, host, createdAt: m.createdAt });
+        if (links.length >= 8) break;
+      }
+    }
+    return links;
+  }
+
+  function syncDmBodyClass() {
+    const isThreadOpen = S.view === 'messages' && Boolean(S.mobileConvOpen && S.convId);
+    document.body.classList.toggle('dm-thread-open', isThreadOpen);
+  }
+
   async function loadMessages(selectConvId = null) {
     S.view = 'messages';
     S.showStickerPicker = false;
     S.stickerTarget = 'conv';
+    S.dmTypingName = '';
+    S.dmReplyTo = null;
+    S.dmShowSearchBar = false;
+    S.dmInChatSearch = '';
     setActiveNav('messages');
     stopTicker();
     if (!renderAuthGate('Messages')) return;
@@ -1117,10 +1303,20 @@ npm run dev</pre>
         S.mobileConvOpen = false;
         if (!S.convId && S.conversations[0]) S.convId = S.conversations[0].id;
       }
+      syncDmBodyClass();
       if (S.convId) {
-        const mr = await api.conversationMessages(S.convId);
+        const activeConv = S.conversations.find(c => c.id === S.convId);
+        if (activeConv) activeConv.unreadCount = 0;
+        const mr = await api.conversationMessages(S.convId, { limit: 60 });
         S.convMessages = mr.messages || [];
+        S.dmHasMore = Boolean(mr.hasMore);
         rt?.emit('conv:join', { conversationId: S.convId });
+        rt?.emit('conv:read', { conversationId: S.convId });
+        loadDmInfoPanelData();
+      } else {
+        S.convMessages = [];
+        S.dmHasMore = false;
+        S.dmInfoData = null;
       }
       renderMessagesScreen();
     } catch (err) {
@@ -1128,8 +1324,34 @@ npm run dev</pre>
     }
   }
 
+  async function loadDmInfoPanelData() {
+    const active = S.conversations.find(c => c.id === S.convId);
+    const other = active ? convOtherUser(active) : null;
+    if (!other || (!other.studyOsId && !other.username)) {
+      S.dmInfoData = null;
+      refreshDmInfoPaneOnly();
+      return;
+    }
+    S.dmInfoLoading = true;
+    refreshDmInfoPaneOnly();
+    try {
+      const ident = other.studyOsId || other.username;
+      const res = await api.getProfile(ident);
+      if (S.convId === active.id) {
+        S.dmInfoData = res.profile || res || null;
+      }
+    } catch (_) {
+      if (S.convId === active.id) S.dmInfoData = null;
+    } finally {
+      S.dmInfoLoading = false;
+      refreshDmInfoPaneOnly();
+    }
+  }
+
   function convOtherUser(c) {
-    if (!c || c.type === 'group') return null;
+    if (!c) return null;
+    if (c.otherUser) return c.otherUser;
+    if (c.type === 'group') return null;
     const meId = sess()?.getUser()?.id;
     return (c.members || []).find(m => m.userId !== meId)?.user || null;
   }
@@ -1141,21 +1363,27 @@ npm run dev</pre>
   }
 
   function convSubtitle(c) {
+    const meId = sess()?.getUser()?.id;
     const lastMsg = c.lastMessage || (Array.isArray(c.messages) && c.messages[0]) || null;
-    if (lastMsg?.body) return String(lastMsg.body).replace(/\s+/g, ' ').trim();
-    if (lastMsg?.sticker || lastMsg?.stickerId) return 'Sent a sticker';
+    if (lastMsg?.body) {
+      const prefix = lastMsg.senderId === meId ? 'You: ' : '';
+      return `${prefix}${String(lastMsg.body).replace(/\s+/g, ' ').trim()}`;
+    }
+    if (lastMsg?.sticker || lastMsg?.stickerId) {
+      return lastMsg.senderId === meId ? 'You sent a sticker' : 'Sent a sticker';
+    }
     if (c.type === 'group') {
       const count = (c.members || []).length;
       return count > 0 ? `${count} members` : 'Study group';
     }
     const other = convOtherUser(c);
-    return other?.username ? `@${other.username}` : 'Direct chat';
+    return other?.username ? `@${other.username}` : 'Start a conversation';
   }
 
   function convLastTime(c) {
     const lastMsg = c.lastMessage || (Array.isArray(c.messages) && c.messages[0]) || null;
     const ts = lastMsg?.createdAt || c.updatedAt;
-    return ts ? fmtTime(ts) : '';
+    return formatRelTime(ts);
   }
 
   function convIsOnline(c) {
@@ -1164,129 +1392,478 @@ npm run dev</pre>
     return Boolean(other?.isOnline || other?.online || other?.presence?.online);
   }
 
+  function filteredConversations() {
+    const q = String(S.dmSearch || '').trim().toLowerCase();
+    if (!q) return S.conversations;
+    return S.conversations.filter(c => {
+      const title = convTitle(c).toLowerCase();
+      const other = convOtherUser(c);
+      const uname = String(other?.username || '').toLowerCase();
+      const preview = convSubtitle(c).toLowerCase();
+      return title.includes(q) || uname.includes(q) || preview.includes(q);
+    });
+  }
+
+  function renderDmConvListHtml() {
+    const list = filteredConversations();
+    if (list.length === 0) {
+      return `<div class="dm-empty-state compact">
+        <strong>${S.dmSearch ? 'No matches found' : 'No conversations yet'}</strong>
+        <span>${S.dmSearch ? 'Try another name or @username.' : 'Open a friend in Friends or tap an online friend above to chat.'}</span>
+      </div>`;
+    }
+    return list.map(c => {
+      const title = convTitle(c);
+      const online = convIsOnline(c);
+      const unread = Number(c.unreadCount || 0);
+      const timeLabel = convLastTime(c);
+      const isActive = c.id === S.convId;
+      return `
+        <button type="button" class="dm-conv-item ${isActive ? 'active' : ''} ${unread > 0 ? 'has-unread' : ''}" data-social="select-conv" data-id="${esc(c.id)}">
+          <span class="dm-avatar-wrap">
+            <span class="avatar dm-avatar">${esc(initials(title))}</span>
+            ${c.type !== 'group' ? `<span class="presence-dot dm-dot ${online ? 'online' : ''}" aria-label="${online ? 'Online' : 'Offline'}"></span>` : ''}
+          </span>
+          <span class="dm-conv-body">
+            <span class="dm-conv-top">
+              <span class="dm-conv-name">${esc(title)}</span>
+              ${timeLabel ? `<span class="dm-conv-time ${unread > 0 ? 'unread' : ''}">${esc(timeLabel)}</span>` : ''}
+            </span>
+            <span class="dm-conv-bottom">
+              <span class="dm-conv-preview">${esc(convSubtitle(c))}</span>
+              ${unread > 0 ? `<span class="dm-unread-badge">${unread > 99 ? '99+' : unread}</span>` : ''}
+            </span>
+          </span>
+        </button>`;
+    }).join('');
+  }
+
+  function refreshDmSidebarOnly() {
+    const el = document.getElementById('dm-conv-list');
+    if (el) el.innerHTML = renderDmConvListHtml();
+    const countEl = document.getElementById('dm-conv-count');
+    if (countEl) countEl.textContent = String(S.conversations.length);
+  }
+
+  function refreshDmHeaderStatusOnly() {
+    const active = S.conversations.find(c => c.id === S.convId);
+    if (!active) return;
+    const online = convIsOnline(active);
+    const other = convOtherUser(active);
+    const dot = document.getElementById('dm-header-dot');
+    if (dot) dot.classList.toggle('online', online);
+    const status = document.getElementById('dm-header-status');
+    if (status && active.type !== 'group') {
+      const subText = online
+        ? (S.dmInfoData?.currentActivity ? `Focusing · ${S.dmInfoData.currentActivity}` : 'Online')
+        : (other?.lastSeenAt ? `Last seen ${formatRelTime(other.lastSeenAt)}` : (other?.username ? `@${other.username}` : 'Offline'));
+      status.textContent = subText;
+      status.classList.toggle('online', online);
+    }
+  }
+
+  function updateDmTypingIndicator() {
+    const el = document.getElementById('social-dm-typing');
+    if (!el) return;
+    if (S.dmTypingName) {
+      el.innerHTML = `<span class="dm-typing-dots" aria-hidden="true"><i></i><i></i><i></i></span><span>${esc(S.dmTypingName)} is typing…</span>`;
+      el.classList.add('visible');
+    } else {
+      el.innerHTML = '';
+      el.classList.remove('visible');
+    }
+  }
+
+  function renderDmMessageItem(m, meta) {
+    const meId = sess()?.getUser()?.id;
+    const mine = m.senderId === meId;
+    const { isGroupStart, isGroupEnd, showDivider, dividerLabel, replySource } = meta;
+    const rxMap = {};
+    for (const r of (m.reactions || [])) {
+      rxMap[r.emoji] = rxMap[r.emoji] || { count: 0, mine: false };
+      rxMap[r.emoji].count++;
+      if (r.userId === meId) rxMap[r.emoji].mine = true;
+    }
+    const rxHtml = Object.entries(rxMap).map(([em, info]) =>
+      `<button type="button" class="dm-rx-chip ${info.mine ? 'mine' : ''}" data-social="react-msg" data-id="${esc(m.id)}" data-emoji="${esc(em)}">${esc(em)} <span>${info.count}</span></button>`
+    ).join('');
+
+    const senderName = m.sender?.profile?.displayName || m.sender?.name || 'Member';
+    const timeStr = fmtTime(m.createdAt);
+    const groupCls = `${isGroupStart ? 'group-start' : 'group-cont'} ${isGroupEnd ? 'group-end' : 'group-mid'}`;
+
+    return `
+      ${showDivider ? `<div class="dm-date-divider"><span>${esc(dividerLabel)}</span></div>` : ''}
+      <div class="dm-msg-row ${mine ? 'mine' : 'theirs'} ${groupCls} ${m._pending ? 'pending' : ''}" data-msg-id="${esc(m.id)}">
+        ${!mine ? (isGroupEnd
+          ? `<span class="avatar dm-msg-avatar">${esc(initials(senderName))}</span>`
+          : `<span class="dm-msg-avatar-spacer" aria-hidden="true"></span>`) : ''}
+        <div class="dm-msg-col">
+          ${!mine && isGroupStart ? `<div class="dm-msg-sender">${esc(senderName)}</div>` : ''}
+          <div class="dm-msg-bubble-wrap">
+            <div class="dm-msg-bubble ${m.sticker && !m.body ? 'sticker-only' : ''}">
+              ${replySource ? `<div class="dm-reply-quote"><strong>${esc(replySource.sender?.profile?.displayName || replySource.sender?.name || 'Message')}</strong><span>${esc(String(replySource.body || (replySource.sticker ? 'Sticker' : '')).slice(0, 80))}</span></div>` : ''}
+              ${m.sticker ? `<div class="sticker-msg" title="${esc(m.sticker.label || '')}">${safeSvg(m.sticker.svgContent)}</div>` : ''}
+              ${m.body ? `<div class="dm-msg-text">${esc(m.body)}</div>` : ''}
+            </div>
+            ${!m._pending ? `
+              <div class="dm-msg-actions" role="toolbar" aria-label="Message actions">
+                <button type="button" class="dm-act-btn" data-social="react-msg" data-id="${esc(m.id)}" data-emoji="🔥" title="Fire reaction">🔥</button>
+                <button type="button" class="dm-act-btn" data-social="dm-reply" data-id="${esc(m.id)}" data-sender="${esc(senderName)}" title="Reply">${dmIcon('reply')}</button>
+                ${m.body ? `<button type="button" class="dm-act-btn" data-social="dm-copy" data-text="${esc(m.body)}" title="Copy">${dmIcon('copy')}</button>` : ''}
+                ${mine ? `<button type="button" class="dm-act-btn danger" data-social="del-msg" data-id="${esc(m.id)}" title="Delete">${dmIcon('trash')}</button>` : ''}
+              </div>` : ''}
+          </div>
+          ${rxHtml ? `<div class="dm-rx-row">${rxHtml}</div>` : ''}
+          ${isGroupEnd || m._pending ? `<div class="dm-msg-meta"><span>${esc(m._pending ? 'Sending…' : timeStr)}${m.editedAt ? ' · edited' : ''}</span>${mine && !m._pending ? `<span class="dm-tick" aria-label="Sent">✓</span>` : ''}</div>` : ''}
+        </div>
+      </div>`;
+  }
+
   function renderConvChatFeed(smooth = false) {
     const feed = document.getElementById('social-conv-chat-feed');
     if (!feed) return;
-    feed.innerHTML = S.convMessages.length === 0
-      ? `<div class="dm-empty-state">
-          <div class="dm-empty-icon">💬</div>
-          <strong>No messages yet</strong>
-          <span>Send a message or sticker to start studying together.</span>
-        </div>`
-      : S.convMessages.map(m => renderMessageBubble(m, { isRoom: false })).join('');
-    if (smooth && typeof feed.scrollTo === 'function') {
-      feed.scrollTo({ top: feed.scrollHeight, behavior: 'smooth' });
+    const wasNearBottom = (feed.scrollHeight - feed.scrollTop - feed.clientHeight) < 120;
+    const q = String(S.dmInChatSearch || '').trim().toLowerCase();
+    const list = q
+      ? S.convMessages.filter(m => String(m.body || '').toLowerCase().includes(q))
+      : S.convMessages;
+
+    if (list.length === 0) {
+      feed.innerHTML = q
+        ? `<div class="dm-empty-state"><strong>No matching messages</strong><span>No messages contain "${esc(S.dmInChatSearch)}".</span></div>`
+        : `<div class="dm-empty-state dm-starter-empty">
+            <div class="dm-starter-badge">👋</div>
+            <strong>Start the conversation</strong>
+            <span>Say hi or kick off a study session together.</span>
+            <div class="dm-starter-chips">
+              ${DM_STARTER_CHIPS.map(txt => `<button type="button" class="dm-chip" data-social="dm-quick-send" data-text="${esc(txt)}">${esc(txt)}</button>`).join('')}
+            </div>
+          </div>`;
     } else {
-      feed.scrollTop = feed.scrollHeight;
+      const byId = new Map(S.convMessages.map(m => [m.id, m]));
+      const GROUP_GAP_MS = 3 * 60 * 1000;
+      const parts = [];
+      if (S.dmHasMore && !q) {
+        parts.push(`<div class="dm-load-more-wrap"><button type="button" class="btn btn-sm dm-load-more-btn" data-social="dm-load-more" ${S.dmLoadingMore ? 'disabled' : ''}>${S.dmLoadingMore ? 'Loading…' : 'Load older messages'}</button></div>`);
+      }
+      for (let i = 0; i < list.length; i++) {
+        const m = list[i];
+        const prev = i > 0 ? list[i - 1] : null;
+        const next = i < list.length - 1 ? list[i + 1] : null;
+        const curDay = new Date(m.createdAt).toDateString();
+        const prevDay = prev ? new Date(prev.createdAt).toDateString() : null;
+        const nextDay = next ? new Date(next.createdAt).toDateString() : null;
+        const showDivider = !prev || curDay !== prevDay;
+        const samePrev = Boolean(prev && !showDivider && prev.senderId === m.senderId && Math.abs(new Date(m.createdAt) - new Date(prev.createdAt)) <= GROUP_GAP_MS);
+        const sameNext = Boolean(next && nextDay === curDay && next.senderId === m.senderId && Math.abs(new Date(next.createdAt) - new Date(m.createdAt)) <= GROUP_GAP_MS);
+        parts.push(renderDmMessageItem(m, {
+          isGroupStart: !samePrev,
+          isGroupEnd: !sameNext,
+          showDivider,
+          dividerLabel: formatDayDivider(m.createdAt),
+          replySource: m.replyToId ? byId.get(m.replyToId) : null
+        }));
+      }
+      feed.innerHTML = parts.join('');
     }
+
+    if (smooth || wasNearBottom) {
+      if (smooth && typeof feed.scrollTo === 'function') {
+        feed.scrollTo({ top: feed.scrollHeight, behavior: 'smooth' });
+      } else {
+        feed.scrollTop = feed.scrollHeight;
+      }
+    }
+    updateScrollBottomBtn();
+    refreshDmInfoPaneOnly();
+  }
+
+  function updateScrollBottomBtn() {
+    const feed = document.getElementById('social-conv-chat-feed');
+    const btn = document.getElementById('dm-scroll-bottom-btn');
+    if (!feed || !btn) return;
+    const dist = feed.scrollHeight - feed.scrollTop - feed.clientHeight;
+    btn.classList.toggle('visible', dist > 180);
+  }
+
+  function renderDmInfoPaneHtml() {
+    const active = S.conversations.find(c => c.id === S.convId);
+    if (!active) return '';
+    const title = convTitle(active);
+    const other = convOtherUser(active);
+    const online = convIsOnline(active);
+    const info = S.dmInfoData || {};
+    const stats = info.stats || info.summary || {};
+    const streak = stats.currentStreak ?? info.streak ?? null;
+    const level = stats.level ?? info.level ?? null;
+    const xp = stats.totalXp ?? info.xp ?? null;
+    const todayMin = stats.todayMinutes ?? info.todayMinutes ?? null;
+    const links = extractSharedLinks(S.convMessages);
+    const hasStats = streak !== null || level !== null || todayMin !== null;
+
+    return `
+      <div class="dm-info-head">
+        <strong>Details</strong>
+        <button type="button" class="btn btn-ghost btn-icon btn-sm" data-social="toggle-dm-info" aria-label="Close details">${dmIcon('close')}</button>
+      </div>
+      <div class="dm-info-scroll">
+        <div class="dm-info-profile">
+          <span class="dm-avatar-wrap">
+            <span class="avatar dm-avatar lg">${esc(initials(title))}</span>
+            ${active.type !== 'group' ? `<span class="presence-dot dm-dot lg ${online ? 'online' : ''}"></span>` : ''}
+          </span>
+          <strong>${esc(title)}</strong>
+          ${other?.username ? `<span class="dm-info-handle">@${esc(other.username)}</span>` : ''}
+          <span class="dm-status-pill ${online ? 'online' : ''}">${active.type === 'group' ? `${(active.members || []).length} members` : (online ? 'Online' : 'Offline')}</span>
+          ${info.bio ? `<p class="dm-info-bio">${esc(info.bio)}</p>` : ''}
+        </div>
+
+        ${active.type !== 'group' ? `
+          <div class="dm-info-section">
+            <div class="dm-info-label">Study Snapshot</div>
+            ${S.dmInfoLoading ? `<div class="dm-info-muted">Loading stats…</div>` : hasStats ? `
+              <div class="dm-info-stats">
+                ${streak !== null ? `<div class="dm-stat-tile"><span>Streak</span><strong>${esc(streak)}d</strong></div>` : ''}
+                ${level !== null ? `<div class="dm-stat-tile"><span>Level</span><strong>Lv ${esc(level)}</strong></div>` : ''}
+                ${todayMin !== null ? `<div class="dm-stat-tile"><span>Today</span><strong>${esc(todayMin)}m</strong></div>` : ''}
+                ${xp !== null ? `<div class="dm-stat-tile"><span>XP</span><strong>${esc(xp)}</strong></div>` : ''}
+              </div>` : `<div class="dm-info-muted">Stats are hidden by privacy settings.</div>`}
+          </div>
+
+          <div class="dm-info-section">
+            <div class="dm-info-label">Quick Actions</div>
+            <div class="dm-info-actions">
+              ${other?.studyOsId ? `<button type="button" class="btn btn-sm" data-social="view-friend-profile" data-id="${esc(other.studyOsId)}">View Full Profile</button>` : ''}
+              <button type="button" class="btn btn-sm" data-social="go-rooms">Study Rooms</button>
+              <button type="button" class="btn btn-sm" data-social="open-create-group">New Group Chat</button>
+            </div>
+          </div>` : ''}
+
+        <div class="dm-info-section">
+          <div class="dm-info-label">Shared Links (${links.length})</div>
+          ${links.length === 0 ? `<div class="dm-info-muted">No links shared in this chat yet.</div>` : `
+            <div class="dm-shared-links">
+              ${links.map(l => `
+                <a class="dm-shared-link" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">
+                  ${dmIcon('link')}
+                  <span><strong>${esc(l.host)}</strong><small>${esc(l.url)}</small></span>
+                </a>`).join('')}
+            </div>`}
+        </div>
+      </div>`;
+  }
+
+  function refreshDmInfoPaneOnly() {
+    const pane = document.getElementById('dm-info-pane');
+    if (pane) pane.innerHTML = renderDmInfoPaneHtml();
+  }
+
+  function renderOnlineFriendsStrip() {
+    const friends = (S.friendsData?.friends || []).filter(f => f.isOnline);
+    if (friends.length === 0) return '';
+    return `
+      <div class="dm-online-strip" aria-label="Online friends">
+        ${friends.slice(0, 12).map(f => {
+          const name = f.profile?.displayName || f.name || 'Friend';
+          return `
+            <button type="button" class="dm-online-chip" data-social="start-dm" data-user-id="${esc(f.id)}">
+              <span class="dm-avatar-wrap">
+                <span class="avatar dm-avatar sm">${esc(initials(name))}</span>
+                <span class="presence-dot dm-dot online"></span>
+              </span>
+              <span>${esc(name.split(' ')[0])}</span>
+            </button>`;
+        }).join('')}
+      </div>`;
   }
 
   function renderMessagesScreen() {
     const active = S.conversations.find(c => c.id === S.convId);
     const activeOnline = active ? convIsOnline(active) : false;
-    const activeTitle = active ? convTitle(active) : 'Select a conversation';
+    const activeTitle = active ? convTitle(active) : 'Messages';
+    const other = active ? convOtherUser(active) : null;
     const activeMeta = active
       ? (active.type === 'group'
           ? `${(active.members || []).length || 1} members`
-          : (activeOnline ? 'Online' : (convOtherUser(active)?.username ? `@${convOtherUser(active).username}` : 'Direct chat')))
+          : (activeOnline
+              ? 'Online'
+              : (other?.lastSeenAt ? `Last seen ${formatRelTime(other.lastSeenAt)}` : (other?.username ? `@${other.username}` : 'Offline'))))
       : '';
 
+    syncDmBodyClass();
     renderMain(`
-      <div class="dm-shell ${S.mobileConvOpen && active ? 'thread-open' : ''}">
+      <div class="dm-shell ${S.mobileConvOpen && active ? 'thread-open' : ''} ${S.dmInfoOpen && active ? 'info-open' : ''}">
         <aside class="dm-sidebar" aria-label="Conversations">
           <div class="dm-sidebar-head">
-            <div>
-              <strong>Conversations</strong>
-              <span class="dm-count">${S.conversations.length}</span>
+            <div class="dm-sidebar-title">
+              <strong>Messages</strong>
+              <span class="dm-count" id="dm-conv-count">${S.conversations.length}</span>
             </div>
-            <button type="button" class="btn btn-sm btn-primary" data-social="open-create-group">+ Group</button>
+            <button type="button" class="btn btn-ghost btn-icon btn-sm" data-social="open-create-group" title="New Group / DM" aria-label="New group chat">${dmIcon('plus')}</button>
           </div>
-          <div class="dm-conv-list">
-            ${S.conversations.length === 0
-              ? `<div class="dm-empty-state compact">
-                  <div class="dm-empty-icon">👋</div>
-                  <strong>No conversations yet</strong>
-                  <span>Open a friend's card in Friends to start a DM, or create a group chat.</span>
-                </div>`
-              : S.conversations.map(c => {
-                  const title = convTitle(c);
-                  const online = convIsOnline(c);
-                  const unread = Number(c.unreadCount || 0);
-                  const timeLabel = convLastTime(c);
-                  const isActive = c.id === S.convId;
-                  return `
-                    <button type="button" class="dm-conv-item ${isActive ? 'active' : ''}" data-social="select-conv" data-id="${esc(c.id)}">
-                      <span class="dm-avatar-wrap">
-                        <span class="avatar dm-avatar">${esc(initials(title))}</span>
-                        ${c.type !== 'group' ? `<span class="presence-dot dm-dot ${online ? 'online' : ''}"></span>` : ''}
-                      </span>
-                      <span class="dm-conv-body">
-                        <span class="dm-conv-top">
-                          <span class="dm-conv-name">${esc(title)}</span>
-                          ${timeLabel ? `<span class="dm-conv-time">${esc(timeLabel)}</span>` : ''}
-                        </span>
-                        <span class="dm-conv-bottom">
-                          <span class="dm-conv-preview">${esc(convSubtitle(c))}</span>
-                          ${unread > 0 ? `<span class="dm-unread-badge">${unread > 99 ? '99+' : unread}</span>` : ''}
-                        </span>
-                      </span>
-                    </button>`;
-                }).join('')}
+          <div class="dm-search-wrap">
+            <span class="dm-search-ico">${dmIcon('search')}</span>
+            <input id="dm-conv-search" class="dm-search-input" type="search" value="${esc(S.dmSearch)}" placeholder="Search chats or @username" autocomplete="off">
+          </div>
+          ${renderOnlineFriendsStrip()}
+          <div class="dm-conv-list" id="dm-conv-list">
+            ${renderDmConvListHtml()}
           </div>
         </aside>
 
         <section class="dm-thread-pane" aria-label="Chat thread">
-          <div class="dm-thread-header">
-            <button type="button" class="btn btn-ghost btn-icon dm-back-btn" data-social="conv-back" aria-label="Back to conversations">←</button>
+          <header class="dm-thread-header">
+            <button type="button" class="btn btn-ghost btn-icon dm-back-btn" data-social="conv-back" aria-label="Back to conversations">${dmIcon('back')}</button>
             ${active ? `
               <span class="dm-avatar-wrap">
                 <span class="avatar dm-avatar sm">${esc(initials(activeTitle))}</span>
-                ${active.type !== 'group' ? `<span class="presence-dot dm-dot ${activeOnline ? 'online' : ''}"></span>` : ''}
+                ${active.type !== 'group' ? `<span id="dm-header-dot" class="presence-dot dm-dot ${activeOnline ? 'online' : ''}"></span>` : ''}
               </span>
               <div class="dm-thread-title-group">
                 <strong>${esc(activeTitle)}</strong>
-                <span class="dm-thread-status ${activeOnline ? 'online' : ''}">${esc(activeMeta)}</span>
+                <span id="dm-header-status" class="dm-thread-status ${activeOnline ? 'online' : ''}">${esc(activeMeta)}</span>
+              </div>
+              <div class="dm-header-actions">
+                <button type="button" class="btn btn-ghost btn-icon btn-sm ${S.dmShowSearchBar ? 'active' : ''}" data-social="toggle-dm-search" title="Search in chat" aria-label="Search in chat">${dmIcon('search')}</button>
+                <button type="button" class="btn btn-ghost btn-icon btn-sm ${S.dmInfoOpen ? 'active' : ''}" data-social="toggle-dm-info" title="Conversation info" aria-label="Conversation info">${dmIcon('info')}</button>
               </div>
             ` : `
               <div class="dm-thread-title-group">
                 <strong>Messages</strong>
-                <span class="dm-thread-status">Choose a conversation to chat</span>
+                <span class="dm-thread-status">Select a conversation to begin</span>
               </div>
             `}
+          </header>
+
+          ${active && S.dmShowSearchBar ? `
+            <div class="dm-inchat-search">
+              <input id="dm-inchat-search-input" class="dm-search-input" type="search" value="${esc(S.dmInChatSearch)}" placeholder="Find in conversation…" autocomplete="off">
+              <button type="button" class="btn btn-ghost btn-sm" data-social="toggle-dm-search">Close</button>
+            </div>` : ''}
+
+          <div class="dm-feed-wrap">
+            <div class="chat-feed dm-chat-feed" id="social-conv-chat-feed"></div>
+            <button type="button" id="dm-scroll-bottom-btn" class="dm-scroll-bottom" data-social="dm-scroll-bottom" aria-label="Scroll to latest">${dmIcon('down')}</button>
           </div>
 
-          <div class="chat-feed dm-chat-feed" id="social-conv-chat-feed"></div>
-          <div id="social-typing-ind" class="dm-typing">${esc(S.typingText)}</div>
+          <div id="social-dm-typing" class="dm-typing-bar" aria-live="polite"></div>
           <div id="social-conv-sticker-host">${S.stickerTarget === 'conv' ? renderStickerPickerHtml() : ''}</div>
 
           ${active ? `
-            <form class="chat-input-bar dm-composer" id="social-conv-chat-form">
-              <button type="button" class="btn btn-sm dm-sticker-btn" data-social="toggle-sticker" data-target="conv" title="Stickers" aria-label="Stickers">😊</button>
-              <input class="input dm-composer-input" name="body" placeholder="Type a message…" autocomplete="off" enterkeyhint="send">
-              <button type="submit" class="btn btn-primary btn-sm dm-send-btn">Send</button>
-            </form>` : `
-            <div class="dm-no-active-footer">Select a conversation on the left to start messaging.</div>`}
+            <div class="dm-composer-zone">
+              ${S.dmReplyTo ? `
+                <div class="dm-reply-banner">
+                  <span>Replying to <strong>${esc(S.dmReplyTo.sender)}</strong></span>
+                  <button type="button" class="btn btn-ghost btn-icon btn-sm" data-social="dm-clear-reply" aria-label="Cancel reply">${dmIcon('close')}</button>
+                </div>` : ''}
+              <form class="dm-composer" id="social-conv-chat-form">
+                <button type="button" class="dm-icon-pill" data-social="toggle-sticker" data-target="conv" title="Stickers & reactions" aria-label="Stickers">${dmIcon('smile')}</button>
+                <textarea class="dm-composer-input" id="dm-composer-textarea" name="body" rows="1" placeholder="Message ${esc(activeTitle)}…" enterkeyhint="send"></textarea>
+                <button type="submit" class="dm-send-pill" id="dm-send-btn" disabled aria-label="Send message">${dmIcon('send')}</button>
+              </form>
+            </div>` : `
+            <div class="dm-no-active-footer">Pick a conversation from the sidebar to start chatting.</div>`}
         </section>
+
+        ${active ? `<aside class="dm-info-pane" id="dm-info-pane" aria-label="Friend details">${renderDmInfoPaneHtml()}</aside>` : ''}
       </div>`);
 
     renderConvChatFeed(false);
+    updateDmTypingIndicator();
+
+    // Live filter conversation sidebar
+    document.getElementById('dm-conv-search')?.addEventListener('input', (e) => {
+      S.dmSearch = e.target.value;
+      refreshDmSidebarOnly();
+    });
+
+    // Live in-chat search
+    document.getElementById('dm-inchat-search-input')?.addEventListener('input', (e) => {
+      S.dmInChatSearch = e.target.value;
+      renderConvChatFeed(false);
+    });
+
+    // Scroll-to-bottom button visibility
+    document.getElementById('social-conv-chat-feed')?.addEventListener('scroll', updateScrollBottomBtn, { passive: true });
+
+    // Auto-expanding textarea + Enter to send + throttled typing events
+    const textarea = document.getElementById('dm-composer-textarea');
+    const sendBtn = document.getElementById('dm-send-btn');
+    const syncComposer = () => {
+      if (!textarea) return;
+      textarea.style.height = 'auto';
+      textarea.style.height = `${Math.min(textarea.scrollHeight, 128)}px`;
+      if (sendBtn) sendBtn.disabled = !textarea.value.trim();
+    };
+    textarea?.addEventListener('input', () => {
+      syncComposer();
+      if (!S.convId) return;
+      const now = Date.now();
+      if (now - S.dmLastTypingSentAt > 1800) {
+        S.dmLastTypingSentAt = now;
+        rt?.emit('dm:typing', { conversationId: S.convId });
+      }
+      clearTimeout(S.dmTypingStopTimer);
+      S.dmTypingStopTimer = setTimeout(() => {
+        rt?.emit('dm:stop_typing', { conversationId: S.convId });
+      }, 2200);
+    });
+    textarea?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        document.getElementById('social-conv-chat-form')?.requestSubmit?.();
+      }
+    });
 
     document.getElementById('social-conv-chat-form')?.addEventListener('submit', async (e) => {
       e.preventDefault();
-      const input = e.target.querySelector('input[name="body"]');
-      const body = String(input?.value || '').trim();
+      const body = String(textarea?.value || '').trim();
       if (!body || !S.convId) return;
+      clearTimeout(S.dmTypingStopTimer);
+      rt?.emit('dm:stop_typing', { conversationId: S.convId });
+
+      const replyToId = S.dmReplyTo?.id || null;
+      const tempId = `opt_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      const me = sess()?.getUser() || {};
+      const optimistic = {
+        id: tempId,
+        conversationId: S.convId,
+        senderId: me.id,
+        sender: { id: me.id, name: me.name || 'You', profile: me.profile || null },
+        body,
+        replyToId,
+        reactions: [],
+        createdAt: new Date().toISOString(),
+        _pending: true
+      };
+      S.convMessages.push(optimistic);
+      S.dmReplyTo = null;
+      const conv = S.conversations.find(c => c.id === S.convId);
+      if (conv) {
+        conv.lastMessage = { id: tempId, body, senderId: me.id, createdAt: optimistic.createdAt };
+        conv.updatedAt = optimistic.createdAt;
+      }
+      if (textarea) { textarea.value = ''; syncComposer(); }
+      renderConvChatFeed(true);
+      refreshDmSidebarOnly();
+
       try {
-        const res = await api.sendMessage({ conversationId: S.convId, body });
-        if (res?.message && !S.convMessages.some(m => m.id === res.message.id)) {
-          S.convMessages.push(res.message);
+        const res = await api.sendMessage({ conversationId: S.convId, body, ...(replyToId ? { replyToId } : {}) });
+        if (res?.message) {
+          const idx = S.convMessages.findIndex(m => m.id === tempId);
+          if (idx !== -1) S.convMessages[idx] = res.message;
+          else if (!S.convMessages.some(m => m.id === res.message.id)) S.convMessages.push(res.message);
+          if (conv) conv.lastMessage = { id: res.message.id, body: res.message.body, senderId: res.message.senderId, createdAt: res.message.createdAt };
+          renderConvChatFeed(false);
+          refreshDmSidebarOnly();
         }
-        e.target.reset();
-        renderConvChatFeed(true);
-        input?.focus();
       } catch (err) {
+        S.convMessages = S.convMessages.filter(m => m.id !== tempId);
+        renderConvChatFeed(false);
         toast(err.message, true);
       }
+      textarea?.focus();
     });
   }
 
@@ -1791,8 +2368,94 @@ npm run dev</pre>
     if (act === 'select-conv') return loadMessages(el.dataset.id);
     if (act === 'conv-back') {
       S.mobileConvOpen = false;
+      syncDmBodyClass();
       renderMessagesScreen();
       return;
+    }
+    if (act === 'toggle-dm-info') {
+      S.dmInfoOpen = !S.dmInfoOpen;
+      try { localStorage.setItem('studyos.dm.infoOpen', S.dmInfoOpen ? '1' : '0'); } catch (_) {}
+      const shell = document.querySelector('.dm-shell');
+      if (shell) shell.classList.toggle('info-open', S.dmInfoOpen);
+      el.classList.toggle('active', S.dmInfoOpen);
+      if (S.dmInfoOpen && !S.dmInfoData) loadDmInfoPanelData();
+      return;
+    }
+    if (act === 'toggle-dm-search') {
+      S.dmShowSearchBar = !S.dmShowSearchBar;
+      if (!S.dmShowSearchBar) S.dmInChatSearch = '';
+      renderMessagesScreen();
+      if (S.dmShowSearchBar) document.getElementById('dm-inchat-search-input')?.focus();
+      return;
+    }
+    if (act === 'dm-scroll-bottom') {
+      const feed = document.getElementById('social-conv-chat-feed');
+      if (feed && typeof feed.scrollTo === 'function') feed.scrollTo({ top: feed.scrollHeight, behavior: 'smooth' });
+      else if (feed) feed.scrollTop = feed.scrollHeight;
+      return;
+    }
+    if (act === 'dm-copy') {
+      const txt = el.dataset.text || '';
+      if (txt && navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText(txt).then(() => toast('Copied to clipboard')).catch(() => toast('Copy failed', true));
+      }
+      return;
+    }
+    if (act === 'dm-reply') {
+      S.dmReplyTo = { id: el.dataset.id, sender: el.dataset.sender || 'Message' };
+      renderMessagesScreen();
+      document.getElementById('dm-composer-textarea')?.focus();
+      return;
+    }
+    if (act === 'dm-clear-reply') {
+      S.dmReplyTo = null;
+      renderMessagesScreen();
+      return;
+    }
+    if (act === 'dm-quick-send') {
+      const ta = document.getElementById('dm-composer-textarea');
+      if (ta) {
+        ta.value = el.dataset.text || '';
+        document.getElementById('social-conv-chat-form')?.requestSubmit?.();
+      }
+      return;
+    }
+    if (act === 'dm-load-more') {
+      if (!S.convId || S.dmLoadingMore || !S.dmHasMore || !S.convMessages.length) return;
+      S.dmLoadingMore = true;
+      renderConvChatFeed(false);
+      const oldest = S.convMessages[0]?.createdAt;
+      try {
+        const mr = await api.conversationMessages(S.convId, { limit: 60, before: oldest });
+        const older = (mr.messages || []).filter(m => !S.convMessages.some(ex => ex.id === m.id));
+        const feed = document.getElementById('social-conv-chat-feed');
+        const prevHeight = feed ? feed.scrollHeight : 0;
+        S.convMessages = [...older, ...S.convMessages];
+        S.dmHasMore = Boolean(mr.hasMore);
+        S.dmLoadingMore = false;
+        renderConvChatFeed(false);
+        if (feed) feed.scrollTop = Math.max(0, feed.scrollHeight - prevHeight);
+      } catch (err) {
+        S.dmLoadingMore = false;
+        renderConvChatFeed(false);
+        toast(err.message, true);
+      }
+      return;
+    }
+    if (act === 'start-dm') {
+      try {
+        const r = await api.directConversation(el.dataset.userId);
+        return loadMessages(r.conversation.id);
+      } catch (err) { toast(err.message, true); }
+      return;
+    }
+    if (act === 'view-friend-profile') {
+      document.body.classList.remove('dm-thread-open');
+      return openFriendProfile(el.dataset.id);
+    }
+    if (act === 'go-rooms') {
+      document.body.classList.remove('dm-thread-open');
+      return loadRooms();
     }
     if (act === 'open-create-group') {
       const friends = S.friendsData?.friends || [];

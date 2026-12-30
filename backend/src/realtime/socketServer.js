@@ -117,6 +117,20 @@ function attachSocketServer(httpServer) {
       }
     });
 
+    socket.on('dm:typing', ({ conversationId }) => {
+      if (!conversationId) return;
+      const payload = { conversationId, user: socket.user, isTyping: true };
+      socket.to(`conv:${conversationId}`).emit('dm:typing', payload);
+      socket.to(`conv:${conversationId}`).emit('chat:typing', payload);
+    });
+
+    socket.on('dm:stop_typing', ({ conversationId }) => {
+      if (!conversationId) return;
+      const payload = { conversationId, user: socket.user, isTyping: false };
+      socket.to(`conv:${conversationId}`).emit('dm:stop_typing', payload);
+      socket.to(`conv:${conversationId}`).emit('chat:typing', payload);
+    });
+
     socket.on('conv:join', async ({ conversationId }, ack) => {
       try {
         await messagingService.assertConversationAccess(prisma, conversationId, userId);
@@ -127,11 +141,38 @@ function attachSocketServer(httpServer) {
       }
     });
 
+    socket.on('conv:read', async ({ conversationId }, ack) => {
+      try {
+        const res = await messagingService.markConversationRead(prisma, { conversationId, userId });
+        io.to(`conv:${conversationId}`).emit('conv:read', res);
+        if (ack) ack({ ok: true, ...res });
+      } catch (err) {
+        if (ack) ack({ ok: false, error: err.message });
+      }
+    });
+
     socket.on('message:send', async (payload, ack) => {
       try {
         const msg = await messagingService.sendMessage(prisma, { senderId: userId, ...payload });
         const channel = payload.roomId ? `room:${payload.roomId}` : `conv:${payload.conversationId}`;
         io.to(channel).emit('message:new', msg);
+        if (payload.conversationId && prisma.conversationMember?.findMany) {
+          const members = await prisma.conversationMember.findMany({ where: { conversationId: payload.conversationId } }).catch(() => []);
+          for (const m of members) {
+            if (m.userId !== userId) {
+              io.to(`user:${m.userId}`).emit('conv:updated', {
+                conversationId: payload.conversationId,
+                lastMessage: {
+                  id: msg.id,
+                  body: msg.body || '',
+                  senderId: msg.senderId,
+                  stickerId: msg.stickerId || null,
+                  createdAt: msg.createdAt
+                }
+              });
+            }
+          }
+        }
         if (ack) ack({ ok: true, message: msg });
       } catch (err) {
         if (ack) ack({ ok: false, error: err.message });

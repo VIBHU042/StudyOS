@@ -147,7 +147,14 @@ window.StudyAPI = (function () {
     conversations: () => request('/conversations'),
     directConversation: (userId) => request('/conversations/direct', { method: 'POST', body: { userId } }),
     createGroupConversation: (body) => request('/conversations/group', { method: 'POST', body }),
-    conversationMessages: (conversationId) => request(`/conversations/${conversationId}/messages`),
+    conversationMessages: (conversationId, opts = {}) => {
+      const q = new URLSearchParams();
+      if (opts.limit) q.set('limit', String(opts.limit));
+      if (opts.before) q.set('before', String(opts.before));
+      const qs = q.toString();
+      return request(`/conversations/${conversationId}/messages${qs ? `?${qs}` : ''}`);
+    },
+    markConversationRead: (conversationId) => request(`/conversations/${conversationId}/read`, { method: 'POST' }),
     sendMessage: (body) => request('/messages', { method: 'POST', body }),
     editMessage: (messageId, body) => request(`/messages/${messageId}`, { method: 'PATCH', body: { body } }),
     deleteMessage: (messageId) => request(`/messages/${messageId}`, { method: 'DELETE' }),
