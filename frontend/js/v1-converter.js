@@ -64,7 +64,13 @@
             name: String(ch.name).trim(),
             lectureTotalMin: Math.max(0, Math.round(Number(ch.length || 0))),
             url: String(ch.url || ''),
-            lastVideoTimestampSec: Math.max(0, Math.round(Number(ch.vpos || 0))),
+            lastVideoTimestampSec: (() => {
+              if (ch.lastVideoTimestampSec != null) return Math.max(0, Math.round(Number(ch.lastVideoTimestampSec) || 0));
+              const rawVpos = Number(ch.vpos) || 0;
+              const totalMin = Number(ch.length || 0) || 0;
+              if (rawVpos <= 0) return 0;
+              return Math.round(totalMin > 0 && rawVpos > totalMin ? rawVpos : rawVpos * 60);
+            })(),
             status: ch.done ? 'Mastered' : 'In Progress',
             notes: [ch.notes, (ch.questions || ch.correct) ? `Practice: ${ch.correct || 0}/${ch.questions || 0}` : '', ch.qtime ? `QTime: ${ch.qtime}s` : ''].filter(Boolean).join(' · ')
           });

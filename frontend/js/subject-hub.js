@@ -569,7 +569,7 @@ window.StudySubjectHub = (function () {
       const lecQs = Math.max(0, Math.round(Number(fd.get('lectureQs')) || 0));
       if (actMin < 1 && vidMin < 1) { errBox().textContent = 'Enter actual time or video watched.'; return; }
       if (agg.videoTotalMin > 0 && agg.videoWatchedMin + vidMin > agg.videoTotalMin + 1) {
-        errBox().textContent = `Video watched would exceed chapter length (${fmtDur(agg.videoTotalMin)}).`;
+        errBox().textContent = `Video watched (${fmtDur(agg.videoWatchedMin)} + ${fmtDur(vidMin)} = ${fmtDur(agg.videoWatchedMin + vidMin)}) would exceed chapter length (${fmtDur(agg.videoTotalMin)}).`;
         return;
       }
       const startSec = Math.max(0, Number(activeCh.lastVideoTimestampSec) || 0);

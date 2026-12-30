@@ -104,7 +104,16 @@ function normalizeLegacyChapters(rawChapters) {
         lectureTotalMin: Math.max(0, Math.round(Number(ch.length || ch.lectureTotalMin || 0) || 0)),
         notes: metaParts.join(' · '),
         url: String(ch.url || ch.resourceUrl || ''),
-        lastVideoTimestampSec: Math.max(0, Math.round(Number(ch.vpos ?? ch.lastVideoTimestampSec ?? ch.videoTimestamp ?? 0) || 0))
+        lastVideoTimestampSec: (() => {
+          if (ch.lastVideoTimestampSec != null) return Math.max(0, Math.round(Number(ch.lastVideoTimestampSec) || 0));
+          if (ch.videoTimestamp != null) return Math.max(0, Math.round(Number(ch.videoTimestamp) || 0));
+          const rawVpos = Number(ch.vpos) || 0;
+          const totalMin = Number(ch.length || ch.lectureTotalMin || 0) || 0;
+          if (rawVpos <= 0) return 0;
+          // In real StudyOS v1 backups, vpos is stored in minutes (<= length).
+          // If a legacy payload already passes seconds (vpos > length), keep it in seconds without double-scaling.
+          return Math.round(totalMin > 0 && rawVpos > totalMin ? rawVpos : rawVpos * 60);
+        })()
       });
     }
   }
@@ -158,6 +167,14 @@ function normalizeBackupPayload(raw) {
         const qCount = Number(s.questions ?? s.q ?? s.lectureQuestions ?? 0) || 0;
         const cCount = Number(s.correct ?? s.c ?? 0) || 0;
         const noteText = String(s.note || s.notes || '');
+        const origMin = s.orig != null ? Number(s.orig) : 0;
+        const hasExplicitSec = s.lectureStartSec != null && s.lectureEndSec != null;
+        const lectureStartSec = hasExplicitSec
+          ? Math.max(0, Math.round(Number(s.lectureStartSec) || 0))
+          : (origMin > 0 ? 0 : (s.lectureStartSec != null ? Math.max(0, Math.round(Number(s.lectureStartSec) || 0)) : null));
+        const lectureEndSec = hasExplicitSec
+          ? Math.max(0, Math.round(Number(s.lectureEndSec) || 0))
+          : (origMin > 0 ? Math.round(origMin * 60) : (s.lectureEndSec != null ? Math.max(0, Math.round(Number(s.lectureEndSec) || 0)) : null));
         return {
           id: s.id || stableKey('s', [s.date, subKey, actLabel, s.min || 0, qCount, cCount, chapterLabel, noteText]),
           date: String(s.date),
@@ -167,8 +184,8 @@ function normalizeBackupPayload(raw) {
           minutes: Number(s.min ?? s.minutes) || 0,
           questions: qCount,
           correct: cCount,
-          lectureStartSec: s.lectureStartSec != null ? Number(s.lectureStartSec) : null,
-          lectureEndSec: s.lectureEndSec != null ? Number(s.lectureEndSec) : null,
+          lectureStartSec,
+          lectureEndSec,
           notes: noteText
         };
       })
@@ -513,16 +530,19 @@ async function executeImport(prisma, { workspaceId, backup, timezone = 'Asia/Kol
   };
   let insertedXpNet = 0;
 
-  // Pre-build lookup sets from snapshot so we avoid hundreds of sequential findFirst/findUnique calls over Neon latency
+  // Pre-build lookup maps from snapshot so we avoid hundreds of sequential findFirst/findUnique calls over Neon latency
+  // AND can idempotently repair unscaled-minute video timestamps on re-import.
   const r = before._rows;
-  const existingChapterKeys = new Set(r.chapters.map(c => `${c.subjectId}|${String(c.name || '').trim().toLowerCase()}`));
-  const existingSessionIds = new Set(r.sessions.map(x => x.clientId).filter(Boolean));
+  const existingChapterMap = new Map(r.chapters.map(c => [`${c.subjectId}|${String(c.name || '').trim().toLowerCase()}`, c]));
+  const existingSessionMap = new Map(r.sessions.filter(x => x.clientId).map(x => [x.clientId, x]));
   const existingTestIds = new Set(r.tests.map(x => x.clientId).filter(Boolean));
   const existingMistakeIds = new Set(r.mistakes.map(x => x.clientId).filter(Boolean));
   const existingMilestoneKeys = new Set(r.milestones.map(x => `${String(x.name || '').trim()}|${x.targetDate}`));
   const existingXpKeys = new Set(r.xpLedger.map(x => x.idempotencyKey).filter(Boolean));
   const existingHolidayDates = new Set(r.freezes.map(x => x.targetDate).filter(Boolean));
   const existingHabitMap = new Map(r.habits.map(h => [String(h.name || '').trim().toLowerCase(), h]));
+  let repairedChapters = 0;
+  let repairedSessions = 0;
 
   await prisma.$transaction(async (tx) => {
     const subjectMap = new Map();
@@ -567,37 +587,78 @@ async function executeImport(prisma, { workspaceId, backup, timezone = 'Asia/Kol
       return allowNull ? null : fallbackSubjectId;
     };
 
-    // Chapters (batched)
+    // Chapters (batched insert + idempotent unit repair on existing chapters)
     const chapterRows = [];
     for (const ch of norm.chapters) {
       const subId = resolveSubId(ch.subjectId, false);
       if (!subId) continue;
       const name = String(ch.name || 'Chapter').trim();
       const chKey = `${subId}|${name.toLowerCase()}`;
-      if (existingChapterKeys.has(chKey)) { summary.skippedDuplicates++; continue; }
-      existingChapterKeys.add(chKey);
-      chapterRows.push({
+      const existingCh = existingChapterMap.get(chKey);
+      const nextTotalMin = Math.max(0, toInt(ch.lectureTotalMin, 0));
+      const nextVposSec = Math.max(0, toInt(ch.lastVideoTimestampSec, 0));
+      if (existingCh) {
+        const repairData = {};
+        if (nextTotalMin > 0 && Number(existingCh.lectureTotalMin || 0) !== nextTotalMin) {
+          repairData.lectureTotalMin = nextTotalMin;
+        }
+        // Repair previously imported unscaled minutes (e.g. 196 stored instead of 196 * 60 = 11760)
+        if (nextVposSec > 0 && Number(existingCh.lastVideoTimestampSec || 0) === Math.round(nextVposSec / 60)) {
+          repairData.lastVideoTimestampSec = nextVposSec;
+        } else if (nextVposSec > 0 && Number(existingCh.lastVideoTimestampSec || 0) === 0) {
+          repairData.lastVideoTimestampSec = nextVposSec;
+        }
+        if (Object.keys(repairData).length && existingCh.id && typeof tx.chapter?.update === 'function') {
+          await tx.chapter.update({ where: { id: existingCh.id }, data: repairData });
+          Object.assign(existingCh, repairData);
+          repairedChapters++;
+        }
+        summary.skippedDuplicates++;
+        continue;
+      }
+      const newCh = {
         workspaceId,
         subjectId: subId,
         name,
         status: String(ch.status || 'In Progress'),
         confidence: Math.min(5, Math.max(1, toInt(ch.confidence, 3))),
-        lectureTotalMin: Math.max(0, toInt(ch.lectureTotalMin, 0)),
-        lastVideoTimestampSec: Math.max(0, toInt(ch.lastVideoTimestampSec, 0)),
+        lectureTotalMin: nextTotalMin,
+        lastVideoTimestampSec: nextVposSec,
         notes: String(ch.notes || ''),
         resourceUrl: String(ch.url || '')
-      });
+      };
+      existingChapterMap.set(chKey, newCh);
+      chapterRows.push(newCh);
     }
     summary.chapters = await bulkInsert(tx, 'chapter', chapterRows);
 
-    // Study Sessions (batched)
+    // Study Sessions (batched insert + idempotent unit repair on existing sessions)
     const sessionRows = [];
     for (const s of norm.sessions) {
       const clientId = sessionClientId(s);
-      if (existingSessionIds.has(clientId)) { summary.skippedDuplicates++; continue; }
-      existingSessionIds.add(clientId);
+      const nextStartSec = s.lectureStartSec != null && Number.isFinite(Number(s.lectureStartSec)) ? Math.max(0, toInt(s.lectureStartSec, 0)) : null;
+      const nextEndSec = s.lectureEndSec != null && Number.isFinite(Number(s.lectureEndSec)) ? Math.max(0, toInt(s.lectureEndSec, 0)) : null;
+      const existingSes = existingSessionMap.get(clientId);
+      if (existingSes) {
+        if (nextEndSec != null && nextEndSec > 0 && typeof tx.studySession?.update === 'function' && existingSes.id) {
+          const curEnd = existingSes.lectureEndSec;
+          const isMissing = curEnd == null;
+          const isUnscaledMin = curEnd != null && Number(curEnd) === Math.round(nextEndSec / 60);
+          if (isMissing || isUnscaledMin) {
+            const repairData = {
+              lectureStartSec: nextStartSec ?? 0,
+              lectureEndSec: nextEndSec
+            };
+            await tx.studySession.update({ where: { id: existingSes.id }, data: repairData });
+            Object.assign(existingSes, repairData);
+            repairedSessions++;
+          }
+        }
+        summary.skippedDuplicates++;
+        continue;
+      }
       const mins = Math.max(0, toInt(s.minutes, 0));
-      sessionRows.push({
+      const newSes = {
         workspaceId,
         subjectId: resolveSubId(s.subjectId, true),
         clientId,
@@ -608,13 +669,17 @@ async function executeImport(prisma, { workspaceId, backup, timezone = 'Asia/Kol
         durationSec: Math.max(0, toInt(mins * 60, 0)),
         questions: Math.max(0, toInt(s.questions, 0)),
         correct: Math.max(0, toInt(s.correct, 0)),
-        lectureStartSec: s.lectureStartSec != null && Number.isFinite(Number(s.lectureStartSec)) ? Math.max(0, toInt(s.lectureStartSec, 0)) : null,
-        lectureEndSec: s.lectureEndSec != null && Number.isFinite(Number(s.lectureEndSec)) ? Math.max(0, toInt(s.lectureEndSec, 0)) : null,
+        lectureStartSec: nextStartSec,
+        lectureEndSec: nextEndSec,
         notes: String(s.notes || ''),
         source: 'migration'
-      });
+      };
+      existingSessionMap.set(clientId, newSes);
+      sessionRows.push(newSes);
     }
     summary.sessions = await bulkInsert(tx, 'studySession', sessionRows);
+    summary.repairedChapters = repairedChapters;
+    summary.repairedSessions = repairedSessions;
 
     // Tests (batched)
     const testRows = [];

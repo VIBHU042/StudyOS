@@ -140,4 +140,87 @@ describe('StudyOS v1-style Lecture Timeline & Chapter Analytics (4.10)', () => {
       assert.ok(models.Chapter.has(field), `Chapter missing field: ${field}`);
     }
   });
+
+  it('reproduces Quadratic Equation MANZIL units: 196m watched shows 196m (not 3m), +190m succeeds, +370m fails, and re-import repairs unscaled seconds idempotently', async () => {
+    const { normalizeBackupPayload, executeImport } = require('../backend/src/services/migrationService');
+
+    const v1Backup = {
+      app: 'studyos',
+      v: 1,
+      data: {
+        chapters: {
+          maths: [
+            { id: 'q_ch', name: 'Quadratic Equation MANZIL', length: 560, vpos: 196, questions: 77, correct: 18, qtime: 167 }
+          ]
+        },
+        ses: [
+          { id: 's1', date: '2026-12-24', sub: 'maths', act: 'lec', min: 0, orig: 93, ch: 'Quadratic Equation MANZIL' },
+          { id: 's2', date: '2026-12-25', sub: 'maths', act: 'lec', min: 40, orig: 12, ch: 'Quadratic Equation MANZIL' },
+          { id: 's3', date: '2026-12-26', sub: 'maths', act: 'lec', min: 20, orig: 11, ch: 'Quadratic Equation MANZIL' },
+          { id: 's4', date: '2026-12-26', sub: 'maths', act: 'lec', min: 30, orig: 16, ch: 'Quadratic Equation MANZIL' },
+          { id: 's5', date: '2026-12-26', sub: 'maths', act: 'lec', min: 99, orig: 64, ch: 'Quadratic Equation MANZIL' }
+        ],
+        testReports: [],
+        led: []
+      }
+    };
+
+    const norm = normalizeBackupPayload(v1Backup);
+    assert.equal(norm.chapters[0].lectureTotalMin, 560);
+    assert.equal(norm.chapters[0].lastVideoTimestampSec, 196 * 60); // 11760s, NOT 196s
+    assert.equal(norm.sessions[0].lectureStartSec, 0);
+    assert.equal(norm.sessions[0].lectureEndSec, 93 * 60); // 5580s, NOT 93s
+
+    const agg = aggregateChapterMetrics(
+      { id: 'ch_1', name: 'Quadratic Equation MANZIL', lectureTotalMin: 560, lastVideoTimestampSec: 196 * 60 },
+      norm.sessions.map(s => ({ ...s, chapterName: s.chapter }))
+    );
+    assert.equal(agg.videoWatchedMin, 196); // 3h 16m, NOT 3m!
+    assert.equal(agg.videoTotalMin, 560);
+
+    // +3h 10m (190m) MUST pass (196 + 190 = 386 <= 560)
+    const addOk = computeVideoWatched({ startMin: 196, endMin: 386, chapterTotalMin: 560, priorWatchedMin: 196 });
+    assert.equal(addOk.ok, true);
+    assert.equal(addOk.lectureEndSec - addOk.lectureStartSec, 190 * 60);
+
+    // +6h 10m (370m) MUST fail (196 + 370 = 566 > 560)
+    const addBad = computeVideoWatched({ startMin: 196, endMin: 566, chapterTotalMin: 560, priorWatchedMin: 196 });
+    assert.equal(addBad.ok, false);
+
+    // Simulate already-imported DB rows that had UNSCALED minutes stored (196 instead of 11760, and null/93 on sessions)
+    const db = {
+      subject: [{ id: 'sub_m', workspaceId: 'ws1', slug: 'maths', name: 'Mathematics' }],
+      chapter: [{ id: 'ch_db', workspaceId: 'ws1', subjectId: 'sub_m', name: 'Quadratic Equation MANZIL', lectureTotalMin: 560, lastVideoTimestampSec: 196 }],
+      studySession: [
+        { id: 'ses_db_1', workspaceId: 'ws1', subjectId: 'sub_m', clientId: 'mig:s1', chapterName: 'Quadratic Equation MANZIL', localDate: '2026-12-24', activity: 'Lecture', minutes: 0, questions: 0, correct: 0, lectureStartSec: null, lectureEndSec: null },
+        { id: 'ses_db_2', workspaceId: 'ws1', subjectId: 'sub_m', clientId: 'mig:s2', chapterName: 'Quadratic Equation MANZIL', localDate: '2026-12-25', activity: 'Lecture', minutes: 40, questions: 0, correct: 0, lectureStartSec: 0, lectureEndSec: 12 }
+      ],
+      test: [], mistake: [], habit: [], habitLog: [], milestone: [], xpLedger: [], dailyCompletion: [], streakFreeze: []
+    };
+    const mk = (k) => ({
+      findMany: async () => db[k],
+      findFirst: async ({ where }) => db[k].find(r => Object.entries(where || {}).every(([a, b]) => r[a] === b)) || null,
+      findUnique: async ({ where }) => db[k].find(r => (where?.id && r.id === where.id)) || null,
+      create: async ({ data }) => { const row = { id: `new_${k}_${db[k].length}`, ...data }; db[k].push(row); return row; },
+      createMany: async ({ data }) => { data.forEach(d => db[k].push({ id: `new_${k}_${db[k].length}`, ...d })); return { count: data.length }; },
+      update: async ({ where, data }) => { const row = db[k].find(r => r.id === where.id); if (row) Object.assign(row, data); return row; }
+    });
+    const mockPrisma = {
+      subject: mk('subject'), chapter: mk('chapter'), studySession: mk('studySession'),
+      test: mk('test'), mistake: mk('mistake'), habit: mk('habit'), habitLog: mk('habitLog'),
+      milestone: mk('milestone'), xpLedger: mk('xpLedger'), dailyCompletion: mk('dailyCompletion'),
+      streakFreeze: mk('streakFreeze'),
+      $transaction: async (fn) => fn(mockPrisma)
+    };
+
+    const res = await executeImport(mockPrisma, { workspaceId: 'ws1', backup: v1Backup });
+    assert.equal(res.repairedChapters, 1);
+    assert.equal(res.repairedSessions, 2);
+    assert.equal(db.chapter[0].lastVideoTimestampSec, 196 * 60);
+    assert.equal(db.studySession[0].lectureEndSec, 93 * 60);
+    assert.equal(db.studySession[1].lectureEndSec, 12 * 60);
+    // Only the 3 missing sessions (s3, s4, s5) were added — s1 & s2 were NOT duplicated!
+    assert.equal(res.sessionsImported, 3);
+    assert.equal(db.studySession.length, 5);
+  });
 });
