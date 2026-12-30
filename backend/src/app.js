@@ -62,12 +62,16 @@ function createApp() {
 
   app.use(express.json({ limit: '5mb' }));
 
-  // Health checks (Render healthCheckPath uses /api/health)
+  // Health & version checks (Render healthCheckPath uses /api/health)
+  const UI_VERSION = '4.2-ig';
   const healthPayload = (_req, res) => {
-    res.json({ status: 'ok', service: 'studyos-v4', realtime: 'socket.io', time: new Date().toISOString() });
+    res.json({ status: 'ok', service: 'studyos-v4', uiVersion: UI_VERSION, realtime: 'socket.io', time: new Date().toISOString() });
   };
   app.get('/api/health', healthPayload);
   app.get('/health', healthPayload);
+  app.get('/api/version', (_req, res) => {
+    res.json({ uiVersion: UI_VERSION, time: new Date().toISOString() });
+  });
 
   // CSRF defense-in-depth: allow configured origins, RENDER_EXTERNAL_URL, and genuine same-origin requests behind proxy
   app.use('/api', createCsrfMiddleware());
@@ -88,12 +92,29 @@ function createApp() {
   // Serve preserved StudyOS frontend + standalone Private Admin Portal page
   const frontendDir = path.resolve(__dirname, '../../frontend');
   app.use(express.static(frontendDir, {
-    maxAge: env.isProd ? '1h' : 0,
+    maxAge: env.isProd ? '7d' : 0,
     setHeaders(res, filePath) {
-      if (filePath.endsWith('sw.js') || filePath.endsWith('.html') || filePath.endsWith('.webmanifest')) {
-        res.setHeader('Cache-Control', 'no-cache');
+      const lower = filePath.toLowerCase();
+      if (
+        lower.endsWith('sw.js') ||
+        lower.endsWith('.js') ||
+        lower.endsWith('.css') ||
+        lower.endsWith('.html') ||
+        lower.endsWith('.webmanifest')
+      ) {
+        res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+      } else if (
+        lower.endsWith('.png') ||
+        lower.endsWith('.jpg') ||
+        lower.endsWith('.jpeg') ||
+        lower.endsWith('.webp') ||
+        lower.endsWith('.svg') ||
+        lower.endsWith('.woff2') ||
+        lower.endsWith('.ico')
+      ) {
+        res.setHeader('Cache-Control', env.isProd ? 'public, max-age=604800, immutable' : 'no-cache');
       }
-      if (filePath.endsWith('.webmanifest')) {
+      if (lower.endsWith('.webmanifest')) {
         res.setHeader('Content-Type', 'application/manifest+json');
       }
     }

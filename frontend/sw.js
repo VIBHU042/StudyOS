@@ -1,11 +1,7 @@
-// StudyOS Service Worker — safe network-first for API/auth/realtime, fast stale-while-revalidate for static assets
-const CACHE_NAME = 'studyos-static-v4-1';
+// StudyOS Service Worker — network-first for HTML/JS/CSS/API/auth/realtime, cache fallback when offline
+const CACHE_NAME = 'studyos-v4.2-ig';
 const CORE_ASSETS = [
   '/manifest.webmanifest',
-  '/css/tokens.css',
-  '/css/app.css',
-  '/css/themes.css',
-  '/css/mobile.css',
   '/assets/icon-192.png',
   '/assets/icon-512.png'
 ];
@@ -34,20 +30,49 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  // NEVER cache API, Socket.IO, auth, or admin routes
-  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/socket.io/') || url.pathname.startsWith('/admin')) {
+  // NEVER cache API, Socket.IO, auth, admin, or sw.js itself
+  if (
+    url.pathname.startsWith('/api/') ||
+    url.pathname.startsWith('/socket.io/') ||
+    url.pathname.startsWith('/admin') ||
+    url.pathname === '/sw.js'
+  ) {
     return;
   }
 
   // Network-first for HTML navigations so users always get fresh app shells
   if (req.mode === 'navigate' || url.pathname === '/' || url.pathname.endsWith('.html')) {
     event.respondWith(
-      fetch(req).catch(() => caches.match('/'))
+      fetch(req)
+        .then((res) => {
+          if (res && res.status === 200) {
+            const clone = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(req, clone)).catch(() => {});
+          }
+          return res;
+        })
+        .catch(() => caches.match(req).then((c) => c || caches.match('/')))
     );
     return;
   }
 
-  // Stale-while-revalidate for static CSS/JS/assets
+  // Network-first for JS and CSS so deploys appear immediately on Web & Android APK
+  if (url.pathname.endsWith('.js') || url.pathname.endsWith('.css') || url.pathname.endsWith('.webmanifest')) {
+    event.respondWith(
+      fetch(req)
+        .then((res) => {
+          if (res && res.status === 200) {
+            const clone = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(req, clone)).catch(() => {});
+          }
+          return res;
+        })
+        .catch(() => caches.match(req))
+    );
+    return;
+  }
+
+  // Stale-while-revalidate for immutable images/icons/fonts
   event.respondWith(
     caches.match(req).then((cached) => {
       const fetchPromise = fetch(req)
