@@ -764,6 +764,7 @@
     }
     if (!silent) {
       emitTimerSync(state.timer.elapsedSec > 0 ? 'paused' : 'idle');
+      if (window.StudyFocusBlocker?.syncWithTimer) window.StudyFocusBlocker.syncWithTimer(state.timer);
     }
   }
 
@@ -773,6 +774,7 @@
     state.timer.lastResumedAtMs = Date.now();
     state.timer.running = true;
     emitTimerSync(state.timer.phase === 'break' ? 'break' : 'studying');
+    if (window.StudyFocusBlocker?.syncWithTimer) window.StudyFocusBlocker.syncWithTimer(state.timer);
     state.timer.intervalId = setInterval(() => {
       syncElapsedFromClock();
       updateClockDOM();

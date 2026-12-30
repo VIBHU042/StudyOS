@@ -189,6 +189,10 @@ window.StudyAPI = (function () {
     supportTickets: () => request('/support/tickets'),
     createSupportTicket: (body) => request('/support/tickets', { method: 'POST', body }),
     replySupportTicket: (ticketId, body) => request(`/support/tickets/${ticketId}/reply`, { method: 'POST', body: { body } }),
-    respondSupportConsent: (consentId, action) => request(`/support/consents/${consentId}/respond`, { method: 'POST', body: { action } })
+    respondSupportConsent: (consentId, action) => request(`/support/consents/${consentId}/respond`, { method: 'POST', body: { action } }),
+
+    // v4.5 Unified Focus Blocker
+    getFocusBlocker: () => request('/focus/blocker'),
+    updateFocusBlocker: (body) => request('/focus/blocker', { method: 'PUT', body })
   };
 })();

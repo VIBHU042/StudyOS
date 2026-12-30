@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Stay Focused — StudyOS</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      background: #0b0e14;
+      color: #f3f4f6;
+      font-family: Inter, system-ui, -apple-system, sans-serif;
+      padding: 24px;
+    }
+    .card {
+      width: 100%;
+      max-width: 440px;
+      background: #141923;
+      border: 1px solid #243044;
+      border-radius: 22px;
+      padding: 32px 28px;
+      text-align: center;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+    }
+    .badge {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      color: #60a5fa;
+      margin-bottom: 10px;
+    }
+    h1 { margin: 0 0 10px; font-size: 26px; letter-spacing: -0.02em; }
+    p { margin: 0 0 20px; font-size: 14px; line-height: 1.5; color: #9ca3af; }
+    .timer {
+      font-family: 'JetBrains Mono', ui-monospace, monospace;
+      font-size: 36px;
+      font-weight: 700;
+      margin: 12px 0 24px;
+      color: #fff;
+    }
+    a.btn {
+      display: inline-flex;
+      width: 100%;
+      justify-content: center;
+      align-items: center;
+      padding: 13px 20px;
+      border-radius: 14px;
+      background: #1f4db8;
+      color: #fff;
+      font-size: 14.5px;
+      font-weight: 600;
+      text-decoration: none;
+    }
+    a.btn:hover { background: #2563eb; }
+    .foot { margin-top: 14px; font-size: 12px; color: #6b7280; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="badge">STUDYOS FOCUS SHIELD</div>
+    <h1>Stay Focused</h1>
+    <p id="desc">This website is blocked while your Focus session is running.</p>
+    <div class="timer" id="timer">FOCUS ON</div>
+    <a class="btn" href="https://studyos-1-t3e9.onrender.com">Back to StudyOS</a>
+    <div class="foot">This site unlocks automatically when your timer finishes.</div>
+  </div>
+  <script>
+    const params = new URLSearchParams(location.search);
+    const site = params.get('site');
+    const endsAt = params.get('endsAt');
+    if (site) {
+      document.getElementById('desc').textContent = `${site} is blocked while your StudyOS Focus session is running.`;
+    }
+    const timerEl = document.getElementById('timer');
+    function tick() {
+      if (!endsAt) { timerEl.textContent = 'FOCUS ON'; return; }
+      const rem = Math.max(0, Math.floor((new Date(endsAt).getTime() - Date.now()) / 1000));
+      if (rem <= 0) { timerEl.textContent = '00:00'; return; }
+      const h = Math.floor(rem / 3600);
+      const m = Math.floor((rem % 3600) / 60);
+      const s = rem % 60;
+      timerEl.textContent = h > 0
+        ? [h, m, s].map(v => String(v).padStart(2, '0')).join(':')
+        : [m, s].map(v => String(v).padStart(2, '0')).join(':');
+    }
+    tick();
+    setInterval(tick, 1000);
+  </script>
+</body>
+</html>

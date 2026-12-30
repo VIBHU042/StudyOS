@@ -15,6 +15,7 @@ const socialRoutes = require('./routes/social');
 const platformRoutes = require('./routes/platform');
 const supportRoutes = require('./routes/support');
 const adminPortalRoutes = require('./routes/admin');
+const focusBlockerRoutes = require('./routes/focusBlocker');
 
 function createCsrfMiddleware({ isProd = env.isProd, allowedOrigins = env.allowedOrigins } = {}) {
   return (req, res, next) => {
@@ -63,7 +64,7 @@ function createApp() {
   app.use(express.json({ limit: '5mb' }));
 
   // Health & version checks (Render healthCheckPath uses /api/health)
-  const UI_VERSION = '4.4-seen-audit';
+  const UI_VERSION = '4.5-blocker';
   const healthPayload = (_req, res) => {
     res.json({ status: 'ok', service: 'studyos-v4', uiVersion: UI_VERSION, realtime: 'socket.io', time: new Date().toISOString() });
   };
@@ -76,13 +77,14 @@ function createApp() {
   // CSRF defense-in-depth: allow configured origins, RENDER_EXTERNAL_URL, and genuine same-origin requests behind proxy
   app.use('/api', createCsrfMiddleware());
 
-  // REST API (v3 preserved + v4 social platform + v4.1 support & private admin portal)
+  // REST API (v3 preserved + v4 social platform + v4.1 support & private admin portal + v4.5 focus blocker)
   app.use('/api', apiLimiter);
   app.use('/api/auth', authRoutes);
   app.use('/api/support', supportRoutes);
   app.use('/api/admin-portal', adminPortalRoutes);
   app.use('/api', socialRoutes);
   app.use('/api', platformRoutes);
+  app.use('/api', focusBlockerRoutes);
   app.use('/api', workspaceRoutes);
   app.use('/api/workspaces/:workspaceId', studyRoutes);
   app.use('/api/workspaces/:workspaceId', timerRoutes);

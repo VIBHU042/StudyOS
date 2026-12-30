@@ -556,7 +556,10 @@ window.StudyViews = (function () {
           <h1>Focus Center</h1>
           <p>Custom Pomodoro cycles (from 25m sprints up to 3h+ deep blocks) and distraction-free fullscreen mode.</p>
         </div>
-        <button class="btn" data-action="toggle-fullscreen">${I('maximize')} Fullscreen Studio</button>
+        <div class="row-wrap" style="gap:8px">
+          ${(window.StudyFocusBlocker && typeof window.StudyFocusBlocker.renderStatusPillHtml === 'function') ? window.StudyFocusBlocker.renderStatusPillHtml() : ''}
+          <button class="btn" data-action="toggle-fullscreen">${I('maximize')} Fullscreen Studio</button>
+        </div>
       </div>
 
       <div class="grid-main-side focus-studio-grid">
@@ -1288,10 +1291,15 @@ window.StudyViews = (function () {
         </div>
       </div>`;
 
+    const blockerPane = (window.StudyFocusBlocker && typeof window.StudyFocusBlocker.renderSettingsPaneHtml === 'function')
+      ? window.StudyFocusBlocker.renderSettingsPaneHtml()
+      : `<div class="card"><h2 class="card-title">Focus Blocker</h2><p class="card-subtitle">Loading Focus Blocker module…</p></div>`;
+
     const paneMap = {
       profile: profilePane,
       milestones: milestonesPane,
       goals: goalsPane,
+      blocker: blockerPane,
       backup: backupPane,
       appearance: appearancePane
     };
@@ -1300,7 +1308,7 @@ window.StudyViews = (function () {
       <div class="page-header">
         <div>
           <h1>Settings</h1>
-          <p>Manage account, exam dates, goals, backups, and appearance for <strong>${esc(student.name)}</strong>.</p>
+          <p>Manage account, exam dates, goals, Focus Blocker, backups, and appearance for <strong>${esc(student.name)}</strong>.</p>
         </div>
       </div>
 
@@ -1308,6 +1316,7 @@ window.StudyViews = (function () {
         ${tabBtn('profile', 'Profile & Account')}
         ${tabBtn('milestones', 'Exam Milestones')}
         ${tabBtn('goals', 'Study Goals & Timer')}
+        ${tabBtn('blocker', 'Focus Blocker')}
         ${tabBtn('backup', 'Backup & Import')}
         ${tabBtn('appearance', 'Appearance & Privacy')}
       </div>

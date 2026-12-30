@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>StudyOS Focus Blocker</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      width: 300px;
+      background: #0f1216;
+      color: #f3f4f6;
+      font-family: Inter, system-ui, -apple-system, sans-serif;
+      padding: 16px;
+    }
+    .head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+    .brand { font-weight: 700; font-size: 14px; }
+    .pill {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: #1f2937;
+      color: #9ca3af;
+    }
+    .pill.on { background: rgba(31, 77, 184, 0.25); color: #60a5fa; }
+    .meta { font-size: 12px; color: #9ca3af; margin-bottom: 12px; }
+    .list {
+      max-height: 150px;
+      overflow-y: auto;
+      border: 1px solid #242b35;
+      border-radius: 10px;
+      padding: 8px 10px;
+      background: #161b22;
+      margin-bottom: 12px;
+    }
+    .site { font-size: 12.5px; padding: 4px 0; border-bottom: 1px solid #1f252e; }
+    .site:last-child { border-bottom: none; }
+    button, a.btn {
+      width: 100%;
+      display: inline-flex;
+      justify-content: center;
+      align-items: center;
+      padding: 9px 12px;
+      border-radius: 10px;
+      border: 1px solid #2d3748;
+      background: #161b22;
+      color: #f3f4f6;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+      margin-bottom: 8px;
+    }
+    button.primary { background: #1f4db8; border-color: #1f4db8; color: #fff; }
+    .err { font-size: 11.5px; color: #f87171; min-height: 16px; }
+  </style>
+</head>
+<body>
+  <div class="head">
+    <span class="brand">StudyOS Blocker</span>
+    <span class="pill" id="status-pill">OFF</span>
+  </div>
+  <div class="meta" id="sync-meta">Open StudyOS to sync your blocked sites.</div>
+  <div class="list" id="sites-list"><div class="site">Loading…</div></div>
+  <button id="toggle-btn" class="primary">Turn Blocker On</button>
+  <a class="btn" href="https://studyos-1-t3e9.onrender.com" target="_blank" rel="noopener">Open StudyOS</a>
+  <div class="err" id="err-msg"></div>
+  <script src="popup.js"></script>
+</body>
+</html>

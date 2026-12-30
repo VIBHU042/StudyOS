@@ -53,6 +53,10 @@ jobs:
           fi
           npx cap sync android
 
+      - name: Inject native StudyOS Focus Blocker
+        working-directory: android-app
+        run: node scripts/apply-blocker-native.mjs
+
       - name: Copy StudyOS launcher icons
         working-directory: android-app
         run: |

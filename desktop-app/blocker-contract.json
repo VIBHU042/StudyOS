@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "api": {
+    "get": "/api/focus/blocker",
+    "put": "/api/focus/blocker",
+    "socketEvent": "blocker:updated"
+  },
+  "payload": {
+    "enabled": "boolean",
+    "strictMode": "boolean",
+    "blockedWebsites": "string[] (normalized domains, e.g. instagram.com)",
+    "blockedAndroidApps": "string[] (Android package names)",
+    "blockedDesktopApps": "string[] (Windows executable names, e.g. Discord.exe)",
+    "activeFocusUntil": "ISO-8601 string | null",
+    "updatedAt": "ISO-8601 string | null"
+  },
+  "enforcement": {
+    "windowsProcessMonitor": "Match running process names case-insensitively against blockedDesktopApps while enabled && activeFocusUntil > now",
+    "hostsFileBlock": "Map blockedWebsites and www.<domain> to 127.0.0.1 inside StudyOS marker comments and restore cleanly on timer end or process exit"
+  }
+}
