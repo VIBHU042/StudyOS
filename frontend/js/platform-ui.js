@@ -118,17 +118,6 @@
   }
 
   function injectSocialBar() {
-    const actions = document.querySelector('.topbar-actions');
-    if (actions && !document.getElementById('v4-theme-btn')) {
-      const btn = document.createElement('button');
-      btn.id = 'v4-theme-btn';
-      btn.className = 'btn btn-sm hide-xs';
-      btn.dataset.v4 = 'open-themes';
-      btn.title = 'Theme Studio (18 Presets + Customizer)';
-      btn.textContent = 'Themes';
-      actions.insertBefore(btn, actions.firstChild);
-    }
-
     const nav = document.getElementById('sidebar-nav');
     if (!nav) return;
     const isAdmin = window.StudySession?.getUser()?.role === 'admin';
@@ -142,16 +131,18 @@
     if (wrap.dataset.adminVisible === adminVisible && wrap.innerHTML) return;
     wrap.dataset.adminVisible = adminVisible;
     wrap.innerHTML = `
-      <div class="nav-section-label">Community</div>
+      <div class="nav-section-label">Social</div>
       <div class="nav-list">
-        <button class="nav-btn" data-social="open" data-view="friends"><span>Friends</span></button>
         <button class="nav-btn" data-social="open" data-view="rooms"><span>Study Rooms</span></button>
         <button class="nav-btn" data-social="open" data-view="messages"><span>Messages</span></button>
-        <button class="nav-btn" data-social="open" data-view="events"><span>Events &amp; Badges</span></button>
-        <button class="nav-btn" data-social="open" data-view="rankings"><span>Rankings</span></button>
-        <button class="nav-btn" data-social="open" data-view="profile"><span>Profile &amp; Privacy</span></button>
-        <button class="nav-btn" data-social="open" data-view="support"><span>Report to Admin</span></button>
-        <button class="nav-btn" data-v4="open-themes"><span>Theme Studio</span><span class="nav-badge">18</span></button>
+        <button class="nav-btn" data-social="open" data-view="friends"><span>Friends</span></button>
+        <button class="nav-btn" data-social="open" data-view="rankings"><span>Leaderboard</span></button>
+      </div>
+      <div class="nav-section-label">More</div>
+      <div class="nav-list">
+        <button class="nav-btn" data-social="open" data-view="events"><span>Events &amp; Store</span></button>
+        <button class="nav-btn" data-v4="open-themes"><span>Theme Studio</span></button>
+        <button class="nav-btn" data-social="open" data-view="support"><span>Help &amp; Support</span></button>
         ${isAdmin ? `<button class="nav-btn" data-social="open" data-view="admin"><span>Admin</span><span class="nav-badge">RBAC</span></button>` : ''}
       </div>`;
   }

@@ -100,133 +100,157 @@ window.StudyViews = (function () {
     const loggedSet = new Set(todayStats.sessions.map(s => s.subjectId));
     const recent = [...data.sessions].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 5);
     const firstName = student.name.split(/\s+/)[0] || 'there';
+    const nextMs = nextMilestone(data);
+    const hideQuickStart = (() => { try { return localStorage.getItem('studyos.hideQuickStart') === '1'; } catch (_) { return false; } })();
 
     return `
-      <div class="page-header">
-        <div>
-          <h1>Good ${new Date().getHours() < 12 ? 'morning' : new Date().getHours() < 17 ? 'afternoon' : 'evening'}, ${esc(firstName)}</h1>
-          <p>${S.formatDateLong(today)} · ${esc(data.trackName)}</p>
-        </div>
-        <div class="row-wrap">
-          <button class="btn" data-action="go" data-view="focus">${I('timer')} Start Focus</button>
-          <button class="btn btn-primary" data-action="open-log-session">${I('plus')} Log Session</button>
-        </div>
-      </div>
-
-      <div class="stack">
-        ${milestoneStrip(data)}
-
-        <div class="grid-4">
-          <div class="kpi">
-            <div class="kpi-label"><span>Today's Study</span>${I('timer')}</div>
-            <div class="kpi-value">${S.hm(todayStats.minutes)}</div>
-            <div class="kpi-meta">${goalPct}% of ${data.dailyGoalHours}h daily goal</div>
-          </div>
-          <div class="kpi">
-            <div class="kpi-label"><span>7-Day Accuracy</span>${I('target')}</div>
-            <div class="kpi-value">${weekStats.accuracy === null ? '—' : weekStats.accuracy + '%'}</div>
-            <div class="kpi-meta">${weekStats.correct}/${weekStats.questions} questions</div>
-          </div>
-          <div class="kpi">
-            <div class="kpi-label"><span>Consistency Streak</span>${I('flame')}</div>
-            <div class="kpi-value">${streak.current}d</div>
-            <div class="kpi-meta">Best: ${streak.best} days${data.shop.freezes > 0 ? ` · ${data.shop.freezes} freeze` : ''}</div>
-          </div>
-          <div class="kpi">
-            <div class="kpi-label"><span>${data.gamification ? 'Spendable XP' : 'Weekly Hours'}</span>${data.gamification ? I('award') : I('chart')}</div>
-            <div class="kpi-value">${data.gamification ? xp.balance.toLocaleString('en-IN') : S.hm(weekStats.minutes)}</div>
-            <div class="kpi-meta">${data.gamification ? `Lifetime: ${xp.lifetime.toLocaleString('en-IN')} XP` : `${weekStats.sessions.length} sessions logged`}</div>
-          </div>
-        </div>
-
-        <div class="grid-main-side">
-          <div class="card">
-            <div class="card-header">
-              <div>
-                <h2 class="card-title">Today's Subjects</h2>
-                <p class="card-subtitle">${activeSubs.filter(s => doneMap[s.id] || loggedSet.has(s.id)).length} of ${activeSubs.length} touched today</p>
-              </div>
-              <button class="btn btn-sm" data-action="go" data-view="planner">Open Planner</button>
+      <div class="stack ux-page-stack">
+        <section class="ux-hero">
+          <div class="ux-hero-top">
+            <div>
+              <h1 class="ux-hero-title">Good ${new Date().getHours() < 12 ? 'morning' : new Date().getHours() < 17 ? 'afternoon' : 'evening'}, ${esc(firstName)}</h1>
+              <p class="ux-hero-sub">${S.formatDateLong(today)} · ${esc(data.trackName)}</p>
             </div>
-            <div class="list">
-              ${activeSubs.map(sub => {
-                const subMin = (todayStats.bySub[sub.id] && todayStats.bySub[sub.id].minutes) || 0;
-                const subPct = Math.min(100, Math.round((subMin / Math.max(1, sub.dailyMinutes)) * 100));
-                const done = !!doneMap[sub.id] || subPct >= 100;
-                return `
-                  <div class="list-item">
-                    <div class="list-item-main">
-                      <button class="check-btn ${done ? 'done' : ''}" data-action="toggle-complete" data-date="${today}" data-subject="${esc(sub.id)}" aria-label="Mark ${esc(sub.name)} complete">
-                        ${done ? I('check') : ''}
-                      </button>
-                      <span class="subject-dot" style="background:${esc(sub.color)}"></span>
-                      <div style="min-width:0;flex:1">
-                        <div class="item-title ${done ? 'done' : ''}">${esc(sub.name)}</div>
-                        <div class="item-meta mono">${S.hm(subMin)} / ${S.hm(sub.dailyMinutes)} target</div>
-                        <div class="progress ${subPct >= 100 ? 'ok' : ''}" style="margin-top:6px;max-width:260px">
-                          <span style="width:${subPct}%"></span>
-                        </div>
-                      </div>
-                    </div>
-                    <button class="btn btn-sm" data-action="open-log-session" data-subject="${esc(sub.id)}">${I('plus')} Log</button>
-                  </div>`;
-              }).join('')}
+            <div class="ux-hero-badges">
+              <span class="ux-pill-stat">${I('flame')} ${streak.current}d streak</span>
+              <button type="button" class="ux-pill-stat clickable" data-action="open-settings-tab" data-tab="milestones" title="Manage Exam Milestones">
+                ${nextMs ? `${esc(nextMs.name)}: ${S.daysUntil(nextMs.date)}d` : '+ Set exam date'}
+              </button>
             </div>
           </div>
 
-          <div class="stack">
-            <div class="card">
-              <div class="between">
-                <div>
-                  <h2 class="card-title">Daily Progress</h2>
-                  <p class="card-subtitle">Active subjects completed</p>
-                </div>
-                ${C.progressRing(pct, 88, 7)}
-              </div>
+          <div class="ux-goal-bar-wrap">
+            <div class="between" style="font-size:12.5px;margin-bottom:6px">
+              <span><strong>${S.hm(todayStats.minutes)}</strong> studied today</span>
+              <span style="color:var(--text-muted)">${goalPct}% of ${data.dailyGoalHours}h goal</span>
             </div>
-
-            <div class="card">
-              <div class="card-header">
-                <div>
-                  <h2 class="card-title">Last 7 Days</h2>
-                  <p class="card-subtitle">${S.hm(weekStats.minutes)} total study time</p>
-                </div>
-              </div>
-              ${C.barChart(weekBars, { unit: 'h', minMax: data.dailyGoalHours || 4, height: 158, width: 420 })}
+            <div class="progress ${goalPct >= 100 ? 'ok' : ''}" style="height:8px">
+              <span style="width:${goalPct}%"></span>
             </div>
           </div>
-        </div>
+
+          <div class="ux-hero-actions">
+            <button class="btn btn-primary" data-action="go" data-view="focus">${I('timer')} Start Focus</button>
+            <button class="btn" data-action="open-log-session">${I('plus')} Log Study</button>
+          </div>
+        </section>
+
+        ${!hideQuickStart ? `
+          <section class="ux-quickstart" aria-label="Quick start guide">
+            <div class="between" style="gap:8px;margin-bottom:10px">
+              <strong>Quick Start · 3 easy steps</strong>
+              <button type="button" class="btn btn-ghost btn-sm" data-action="hide-quickstart">Hide guide</button>
+            </div>
+            <div class="ux-qs-grid">
+              <button type="button" class="ux-qs-step" data-action="open-settings-tab" data-tab="milestones">
+                <span class="ux-qs-num">1</span>
+                <span><strong>Set your target exam date</strong><small>Track countdowns cleanly</small></span>
+              </button>
+              <button type="button" class="ux-qs-step" data-action="go" data-view="focus">
+                <span class="ux-qs-num">2</span>
+                <span><strong>Start Focus or log study</strong><small>Auto-updates today &amp; streak</small></span>
+              </button>
+              <button type="button" class="ux-qs-step" data-social="open" data-view="rooms">
+                <span class="ux-qs-num">3</span>
+                <span><strong>Join a Study Room</strong><small>Study live with friends</small></span>
+              </button>
+            </div>
+          </section>` : ''}
 
         <div class="card">
           <div class="card-header">
             <div>
-              <h2 class="card-title">Recent Sessions</h2>
-              <p class="card-subtitle">Latest logged study blocks</p>
+              <h2 class="card-title">Today's Subjects</h2>
+              <p class="card-subtitle">${activeSubs.filter(s => doneMap[s.id] || loggedSet.has(s.id)).length} of ${activeSubs.length} studied today</p>
             </div>
-            <button class="btn btn-sm" data-action="go" data-view="history">View History</button>
+            <button class="btn btn-sm" data-action="go" data-view="planner">Full Planner →</button>
           </div>
-          ${recent.length ? `
-            <div class="table-wrap">
-              <table class="data-table">
-                <thead>
-                  <tr><th>Date</th><th>Subject</th><th>Activity</th><th class="num">Duration</th><th class="num">Questions</th></tr>
-                </thead>
-                <tbody>
-                  ${recent.map(r => {
-                    const sub = getSub(data, r.subjectId);
-                    return `
-                      <tr>
-                        <td class="mono">${S.formatDateShort(r.date)}</td>
-                        <td><span class="row" style="gap:7px"><span class="subject-dot" style="background:${esc(sub.color)}"></span>${esc(sub.name)}</span></td>
-                        <td><span class="badge">${esc(r.activity)}</span></td>
-                        <td class="num">${S.hm(r.minutes)}</td>
-                        <td class="num">${r.questions ? `${r.correct}/${r.questions}` : '—'}</td>
-                      </tr>`;
-                  }).join('')}
-                </tbody>
-              </table>
-            </div>` : `<div class="empty-state" style="padding:20px"><p style="margin:0">No study sessions yet. Click <strong>Log Session</strong> to record your first block.</p></div>`}
+          <div class="list">
+            ${activeSubs.length === 0 ? `
+              <div class="empty-state" style="padding:20px;text-align:center">
+                <p style="margin:0 0 8px">No subjects added yet.</p>
+                <button class="btn btn-sm btn-primary" data-action="go" data-view="subjects">Add Subjects</button>
+              </div>` : activeSubs.map(sub => {
+              const subMin = (todayStats.bySub[sub.id] && todayStats.bySub[sub.id].minutes) || 0;
+              const subPct = Math.min(100, Math.round((subMin / Math.max(1, sub.dailyMinutes)) * 100));
+              const done = !!doneMap[sub.id] || subPct >= 100;
+              return `
+                <div class="list-item">
+                  <div class="list-item-main">
+                    <button class="check-btn ${done ? 'done' : ''}" data-action="toggle-complete" data-date="${today}" data-subject="${esc(sub.id)}" aria-label="Mark ${esc(sub.name)} complete">
+                      ${done ? I('check') : ''}
+                    </button>
+                    <span class="subject-dot" style="background:${esc(sub.color)}"></span>
+                    <div style="min-width:0;flex:1">
+                      <div class="item-title ${done ? 'done' : ''}">${esc(sub.name)}</div>
+                      <div class="item-meta mono">${S.hm(subMin)} / ${S.hm(sub.dailyMinutes)} target</div>
+                      <div class="progress ${subPct >= 100 ? 'ok' : ''}" style="margin-top:6px;max-width:260px">
+                        <span style="width:${subPct}%"></span>
+                      </div>
+                    </div>
+                  </div>
+                  <button class="btn btn-sm" data-action="open-log-session" data-subject="${esc(sub.id)}">${I('plus')} Log</button>
+                </div>`;
+            }).join('')}
+          </div>
         </div>
+
+        <details class="card ux-details">
+          <summary class="ux-details-sum">
+            <span><strong>Weekly Stats &amp; Recent Sessions</strong><small>${S.hm(weekStats.minutes)} last 7 days · ${weekStats.accuracy === null ? 'No questions yet' : `${weekStats.accuracy}% accuracy`}${data.gamification ? ` · ${xp.balance.toLocaleString('en-IN')} XP` : ''}</small></span>
+            <span class="ux-details-chev">▾</span>
+          </summary>
+          <div class="stack" style="gap:16px;padding-top:14px">
+            <div class="grid-2">
+              <div class="card" style="padding:14px">
+                <div class="between" style="margin-bottom:8px">
+                  <strong style="font-size:13.5px">Last 7 Days</strong>
+                  <button class="btn btn-ghost btn-sm" data-action="go" data-view="analytics">Full Analytics →</button>
+                </div>
+                ${C.barChart(weekBars, { unit: 'h', minMax: data.dailyGoalHours || 4, height: 150, width: 420 })}
+              </div>
+              <div class="card" style="padding:14px">
+                <div class="between" style="margin-bottom:8px">
+                  <strong style="font-size:13.5px">Daily Checklist</strong>
+                  ${C.progressRing(pct, 76, 6)}
+                </div>
+                <div style="font-size:12.5px;color:var(--text-muted)">Best streak: <strong>${streak.best} days</strong>${data.shop.freezes > 0 ? ` · ${data.shop.freezes} freeze available` : ''}</div>
+              </div>
+            </div>
+
+            <div>
+              <div class="between" style="margin-bottom:8px">
+                <strong style="font-size:13.5px">Recent Sessions</strong>
+                <button class="btn btn-ghost btn-sm" data-action="go" data-view="history">View History →</button>
+              </div>
+              ${recent.length ? `
+                <div class="table-wrap">
+                  <table class="data-table">
+                    <thead>
+                      <tr><th>Date</th><th>Subject</th><th>Activity</th><th class="num">Duration</th><th class="num">Questions</th></tr>
+                    </thead>
+                    <tbody>
+                      ${recent.map(r => {
+                        const sub = getSub(data, r.subjectId);
+                        return `
+                          <tr>
+                            <td class="mono">${S.formatDateShort(r.date)}</td>
+                            <td><span class="row" style="gap:7px"><span class="subject-dot" style="background:${esc(sub.color)}"></span>${esc(sub.name)}</span></td>
+                            <td><span class="badge">${esc(r.activity)}</span></td>
+                            <td class="num">${S.hm(r.minutes)}</td>
+                            <td class="num">${r.questions ? `${r.correct}/${r.questions}` : '—'}</td>
+                          </tr>`;
+                      }).join('')}
+                    </tbody>
+                  </table>
+                </div>` : `
+                <div class="empty-state" style="padding:18px;text-align:center">
+                  <p style="margin:0 0 8px">No study sessions logged yet.</p>
+                  <button class="btn btn-sm btn-primary" data-action="open-log-session">${I('plus')} Log Your First Session</button>
+                </div>`}
+            </div>
+          </div>
+        </details>
       </div>`;
   }
 
@@ -1129,116 +1153,167 @@ window.StudyViews = (function () {
   // 10. Settings & Data
   function settings(ctx) {
     const { student, data, theme } = ctx;
+    const activeTab = ctx.settingsTab || 'profile';
+    const tabBtn = (id, label) => `<button type="button" class="ux-settings-tab ${activeTab === id ? 'active' : ''}" data-action="set-settings-tab" data-tab="${id}">${label}</button>`;
+
+    const profilePane = `
+      <div class="card">
+        <h2 class="card-title" style="margin-bottom:14px">Profile &amp; Account</h2>
+        <div class="form-grid">
+          <div class="field">
+            <label for="set-name">Display name</label>
+            <input id="set-name" class="input" value="${esc(student.name)}" data-action="update-student-name">
+          </div>
+          <div class="field">
+            <label for="set-year">Target exam year</label>
+            <input id="set-year" class="input mono" value="${esc(student.targetYear || '2027')}" data-action="update-student-year">
+          </div>
+        </div>
+        <div class="row-wrap" style="gap:8px;margin-top:16px">
+          <button type="button" class="btn btn-sm" data-social="open" data-view="profile">Open Public Profile &amp; Privacy</button>
+          <button type="button" class="btn btn-sm" data-action="go" data-view="circle">Manage Student Workspaces</button>
+        </div>
+      </div>`;
+
+    const milestonesPane = `
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Exam Milestones</h2>
+            <p class="card-subtitle">Add, edit, or delete any exam date, board, or mock series.</p>
+          </div>
+          <button class="btn btn-sm btn-primary" data-action="open-add-milestone">${I('plus')} Add Milestone</button>
+        </div>
+        <div class="list">
+          ${(data.milestones || []).length === 0 ? `
+            <div class="empty-state" style="padding:24px 12px;text-align:center">
+              <div style="font-size:14px;font-weight:600;margin-bottom:4px">No exam dates set</div>
+              <div style="font-size:12.5px;color:var(--text-muted);margin-bottom:12px">Add your target exam dates so Today can show your countdown.</div>
+              <button class="btn btn-sm btn-primary" data-action="open-add-milestone">${I('plus')} Add Your First Exam Date</button>
+            </div>` : (data.milestones || []).map(m => `
+            <div class="list-item">
+              <div class="list-item-main">
+                <button class="check-btn ${m.completed ? 'done' : ''}" data-action="toggle-milestone" data-id="${esc(m.id)}" aria-label="Toggle milestone">${m.completed ? I('check') : ''}</button>
+                <div>
+                  <div class="item-title ${m.completed ? 'done' : ''}">${esc(m.name)}</div>
+                  <div class="item-meta mono">${S.formatDateShort(m.date)} · ${m.completed ? 'Completed' : (S.daysUntil(m.date) + ' days left')}</div>
+                </div>
+              </div>
+              <div class="row" style="gap:4px">
+                <button class="btn btn-ghost btn-icon btn-sm" data-action="edit-milestone" data-id="${esc(m.id)}" aria-label="Edit milestone" title="Edit">${I('edit')}</button>
+                <button class="btn btn-ghost btn-icon btn-sm" data-action="delete-milestone" data-id="${esc(m.id)}" aria-label="Delete milestone" title="Delete">${I('trash')}</button>
+              </div>
+            </div>`).join('')}
+        </div>
+      </div>`;
+
+    const goalsPane = `
+      <div class="card">
+        <h2 class="card-title" style="margin-bottom:14px">Study Goals &amp; Marking</h2>
+        <div class="form-grid">
+          <div class="field">
+            <label for="set-goal">Daily study goal (hours)</label>
+            <input id="set-goal" class="input mono" type="number" min="1" max="16" step="0.5" value="${data.dailyGoalHours}" data-action="update-daily-goal">
+          </div>
+          <div class="field">
+            <label for="set-mark">Test marking scheme (Correct / Wrong)</label>
+            <div class="row" style="gap:6px">
+              <input id="set-mark" class="input mono" type="number" step="0.5" value="${data.marking.correct}" data-action="update-mark-correct" aria-label="Marks for correct">
+              <span style="color:var(--text-muted)">/</span>
+              <input class="input mono" type="number" step="0.25" value="${data.marking.incorrect}" data-action="update-mark-incorrect" aria-label="Marks for incorrect">
+            </div>
+          </div>
+        </div>
+        <div class="row-wrap" style="gap:8px;margin-top:16px">
+          <button type="button" class="btn btn-sm" data-action="go" data-view="focus">Customize Focus Timer →</button>
+        </div>
+      </div>`;
+
+    const backupPane = `
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Backup &amp; Import</h2>
+            <p class="card-subtitle">Export your data anytime, or import a <strong>StudyOS v1</strong> (<code>studyos-backup-*.json</code>) or v2 backup directly into PostgreSQL with preview &amp; duplicate protection.</p>
+          </div>
+        </div>
+        <div class="row-wrap" style="gap:8px">
+          <button class="btn btn-primary" data-bridge="open-migration">${I('upload')} Import StudyOS Backup (.json)</button>
+          <button class="btn" data-action="export-data">${I('download')} Export Student JSON</button>
+          <label class="btn" style="cursor:pointer" title="Local offline import">
+            ${I('upload')} Offline Import
+            <input type="file" accept="application/json,.json" data-action="import-data" style="display:none">
+          </label>
+          <button class="btn btn-danger" data-action="reset-student-data">${I('trash')} Reset This Student</button>
+        </div>
+      </div>`;
+
+    const appearancePane = `
+      <div class="card">
+        <h2 class="card-title" style="margin-bottom:14px">Appearance &amp; Privacy</h2>
+        <div class="list">
+          <div class="list-item">
+            <div>
+              <div class="item-title">Color Theme</div>
+              <div class="item-meta">Switch between Light and Dark mode.</div>
+            </div>
+            <div class="tabs">
+              <button class="tab-btn ${theme === 'light' ? 'active' : ''}" data-action="set-theme" data-theme="light">Light</button>
+              <button class="tab-btn ${theme === 'dark' ? 'active' : ''}" data-action="set-theme" data-theme="dark">Dark</button>
+            </div>
+          </div>
+          <div class="list-item">
+            <div>
+              <div class="item-title">Theme Studio</div>
+              <div class="item-meta">Browse 18 presets or build your own custom theme.</div>
+            </div>
+            <button type="button" class="btn btn-sm" data-v4="open-themes">Open Theme Studio</button>
+          </div>
+          <div class="list-item">
+            <div>
+              <div class="item-title">XP &amp; Streak Store</div>
+              <div class="item-meta">Hide gamification for a minimalist study dashboard.</div>
+            </div>
+            <button class="btn btn-sm ${data.gamification ? 'btn-primary' : ''}" data-action="toggle-gamification">
+              ${data.gamification ? 'Enabled' : 'Hidden'}
+            </button>
+          </div>
+          <div class="list-item">
+            <div>
+              <div class="item-title">Quick-Start Guide</div>
+              <div class="item-meta">Show the 3-step onboarding card on Today again.</div>
+            </div>
+            <button type="button" class="btn btn-sm" data-action="show-quickstart">Show Guide</button>
+          </div>
+        </div>
+      </div>`;
+
+    const paneMap = {
+      profile: profilePane,
+      milestones: milestonesPane,
+      goals: goalsPane,
+      backup: backupPane,
+      appearance: appearancePane
+    };
+
     return `
       <div class="page-header">
         <div>
-          <h1>Settings & Data</h1>
-          <p>Configure targets, exam milestones, theme, and backups for <strong>${esc(student.name)}</strong>.</p>
+          <h1>Settings</h1>
+          <p>Manage account, exam dates, goals, backups, and appearance for <strong>${esc(student.name)}</strong>.</p>
         </div>
       </div>
 
-      <div class="stack">
-        <div class="grid-2">
-          <div class="card">
-            <h2 class="card-title" style="margin-bottom:14px">Student Profile</h2>
-            <div class="form-grid">
-              <div class="field">
-                <label for="set-name">Display name</label>
-                <input id="set-name" class="input" value="${esc(student.name)}" data-action="update-student-name">
-              </div>
-              <div class="field">
-                <label for="set-year">Target year</label>
-                <input id="set-year" class="input mono" value="${esc(student.targetYear || '2027')}" data-action="update-student-year">
-              </div>
-              <div class="field">
-                <label for="set-goal">Daily study goal (hours)</label>
-                <input id="set-goal" class="input mono" type="number" min="1" max="16" step="0.5" value="${data.dailyGoalHours}" data-action="update-daily-goal">
-              </div>
-              <div class="field">
-                <label for="set-mark">Marking scheme</label>
-                <div class="row" style="gap:6px">
-                  <input class="input mono" type="number" step="0.5" value="${data.marking.correct}" data-action="update-mark-correct" aria-label="Marks for correct">
-                  <span style="color:var(--text-muted)">/</span>
-                  <input class="input mono" type="number" step="0.25" value="${data.marking.incorrect}" data-action="update-mark-incorrect" aria-label="Marks for incorrect">
-                </div>
-              </div>
-            </div>
-          </div>
+      <div class="ux-settings-tabs" role="tablist" aria-label="Settings sections">
+        ${tabBtn('profile', 'Profile & Account')}
+        ${tabBtn('milestones', 'Exam Milestones')}
+        ${tabBtn('goals', 'Study Goals & Timer')}
+        ${tabBtn('backup', 'Backup & Import')}
+        ${tabBtn('appearance', 'Appearance & Privacy')}
+      </div>
 
-          <div class="card">
-            <h2 class="card-title" style="margin-bottom:14px">Appearance & Focus</h2>
-            <div class="list">
-              <div class="list-item">
-                <div>
-                  <div class="item-title">Color Theme</div>
-                  <div class="item-meta">Switch between crisp Light paper and Charcoal Dark.</div>
-                </div>
-                <div class="tabs">
-                  <button class="tab-btn ${theme === 'light' ? 'active' : ''}" data-action="set-theme" data-theme="light">Light</button>
-                  <button class="tab-btn ${theme === 'dark' ? 'active' : ''}" data-action="set-theme" data-theme="dark">Dark</button>
-                </div>
-              </div>
-              <div class="list-item">
-                <div>
-                  <div class="item-title">XP & Streak Store</div>
-                  <div class="item-meta">Turn off gamification for a minimalist study dashboard.</div>
-                </div>
-                <button class="btn btn-sm ${data.gamification ? 'btn-primary' : ''}" data-action="toggle-gamification">
-                  ${data.gamification ? 'Enabled' : 'Hidden'}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="card-header">
-            <div>
-              <h2 class="card-title">Exam Phases & Milestones</h2>
-              <p class="card-subtitle">Track upcoming attempts, boards, or mock series dates.</p>
-            </div>
-            <button class="btn btn-sm btn-primary" data-action="open-add-milestone">${I('plus')} Add Milestone</button>
-          </div>
-          <div class="list">
-            ${(data.milestones || []).length === 0 ? `
-              <div class="empty-state" style="padding:20px 12px;text-align:center">
-                <div style="font-size:13.5px;font-weight:600;margin-bottom:4px">No milestones set</div>
-                <div style="font-size:12.5px;color:var(--text-muted);margin-bottom:10px">Add custom exam dates, boards, mocks, or paper deadlines anytime.</div>
-                <button class="btn btn-sm btn-primary" data-action="open-add-milestone">${I('plus')} Add Milestone</button>
-              </div>` : (data.milestones || []).map(m => `
-              <div class="list-item">
-                <div class="list-item-main">
-                  <button class="check-btn ${m.completed ? 'done' : ''}" data-action="toggle-milestone" data-id="${esc(m.id)}" aria-label="Toggle milestone">${m.completed ? I('check') : ''}</button>
-                  <div>
-                    <div class="item-title ${m.completed ? 'done' : ''}">${esc(m.name)}</div>
-                    <div class="item-meta mono">${S.formatDateShort(m.date)} · ${m.completed ? 'Completed' : (S.daysUntil(m.date) + ' days')}</div>
-                  </div>
-                </div>
-                <div class="row" style="gap:4px">
-                  <button class="btn btn-ghost btn-icon btn-sm" data-action="edit-milestone" data-id="${esc(m.id)}" aria-label="Edit milestone" title="Edit">${I('edit')}</button>
-                  <button class="btn btn-ghost btn-icon btn-sm" data-action="delete-milestone" data-id="${esc(m.id)}" aria-label="Delete milestone" title="Delete">${I('trash')}</button>
-                </div>
-              </div>`).join('')}
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="card-header">
-            <div>
-              <h2 class="card-title">Data & Backups</h2>
-              <p class="card-subtitle">Export JSON anytime, or import a <strong>StudyOS v1</strong> (<code>studyos-backup-*.json</code>) or v2 backup directly into PostgreSQL with preview &amp; duplicate protection.</p>
-            </div>
-          </div>
-          <div class="row-wrap">
-            <button class="btn" data-action="export-data">${I('download')} Export Student JSON</button>
-            <button class="btn btn-primary" data-bridge="open-migration">${I('upload')} Import StudyOS Backup (.json)</button>
-            <label class="btn" style="cursor:pointer" title="Local offline import">
-              ${I('upload')} Offline Import
-              <input type="file" accept="application/json,.json" data-action="import-data" style="display:none">
-            </label>
-            <button class="btn btn-danger" data-action="reset-student-data">${I('trash')} Reset This Student</button>
-          </div>
-        </div>
+      <div class="stack" style="margin-top:14px">
+        ${paneMap[activeTab] || profilePane}
       </div>`;
   }
 

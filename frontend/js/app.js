@@ -7,20 +7,20 @@
 
   const NAV = [
     { group: 'Study', items: [
-      { id: 'overview', label: 'Overview', icon: 'home' },
-      { id: 'planner', label: 'Daily Planner', icon: 'calendar' },
-      { id: 'subjects', label: 'Subjects & Syllabus', icon: 'book' },
-      { id: 'focus', label: 'Focus Center', icon: 'timer' }
+      { id: 'overview', label: 'Today', icon: 'home' },
+      { id: 'focus', label: 'Focus Timer', icon: 'timer' },
+      { id: 'subjects', label: 'Subjects & Chapters', icon: 'book' },
+      { id: 'planner', label: 'Daily Planner', icon: 'calendar' }
     ]},
     { group: 'Progress', items: [
+      { id: 'analytics', label: 'Tests & Analytics', icon: 'chart' },
       { id: 'tests', label: 'Tests & Mistakes', icon: 'fileCheck' },
-      { id: 'analytics', label: 'Analytics & Report', icon: 'chart' },
       { id: 'habits', label: 'Habits & Streaks', icon: 'target' },
       { id: 'history', label: 'History', icon: 'history' }
     ]},
-    { group: 'Workspace', items: [
+    { group: 'More', items: [
       { id: 'circle', label: 'Study Circle', icon: 'users' },
-      { id: 'settings', label: 'Settings & Data', icon: 'settings' }
+      { id: 'settings', label: 'Settings', icon: 'settings' }
     ]}
   ];
 
@@ -33,6 +33,7 @@
     subjectFilter: 'all',
     testTab: 'tests',
     mistakeFilter: 'open',
+    settingsTab: 'profile',
     range: 14,
     historyQuery: '',
     modal: null,
@@ -139,7 +140,17 @@
     const cur = allItems.find(i => i.id === state.view) || allItems[0];
     document.getElementById('topbar-title').textContent = cur.label;
     document.getElementById('topbar-sub').textContent = `${stu.name} · ${state.data.trackName}`;
-    document.getElementById('theme-toggle-btn').innerHTML = I(state.theme === 'dark' ? 'sun' : 'moon');
+    const themeBtn = document.getElementById('theme-toggle-btn');
+    if (themeBtn) {
+      themeBtn.textContent = state.theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode';
+    }
+  }
+
+  function closeProfileMenu() {
+    const menu = document.getElementById('ux-profile-menu');
+    const btn = document.getElementById('ux-profile-menu-btn');
+    if (menu) menu.hidden = true;
+    if (btn) btn.setAttribute('aria-expanded', 'false');
   }
 
   function renderMain() {
@@ -153,6 +164,7 @@
       subjectFilter: state.subjectFilter,
       testTab: state.testTab,
       mistakeFilter: state.mistakeFilter,
+      settingsTab: state.settingsTab,
       range: state.range,
       historyQuery: state.historyQuery,
       timer: state.timer
@@ -191,12 +203,15 @@
   function openLogSessionModal(presetDate, presetSub) {
     const d = presetDate || state.selectedDate || S.todayYMD();
     const activeSubs = state.data.subjects.filter(s => !s.archived);
-    const subId = presetSub || (activeSubs[0] && activeSubs[0].id) || '';
+    let lastSubId = '';
+    try { lastSubId = localStorage.getItem('studyos.lastSubjectId') || ''; } catch (_) {}
+    const validLast = activeSubs.some(s => s.id === lastSubId) ? lastSubId : '';
+    const subId = presetSub || validLast || (activeSubs[0] && activeSubs[0].id) || '';
     openModal(
       'Log Study Session',
       `<form id="log-session-form" class="form-grid">
         <div class="field">
-          <label for="ls-date">Date</label>
+          <label for="ls-date">Study Date</label>
           <input id="ls-date" name="date" type="date" class="input" value="${V.esc(d)}" required>
         </div>
         <div class="field">
@@ -206,29 +221,32 @@
           </select>
         </div>
         <div class="field">
-          <label for="ls-act">Activity</label>
+          <label for="ls-act">Study Type</label>
           <select id="ls-act" name="activity" class="select">
             ${['Lecture', 'Practice', 'Revision', 'Mock Review', 'Reading', 'Drawing'].map(a => `<option>${a}</option>`).join('')}
           </select>
         </div>
         <div class="field">
-          <label for="ls-min">Duration (minutes)</label>
-          <input id="ls-min" name="minutes" type="number" min="1" max="720" class="input mono" value="45" required>
+          <label for="ls-min">Duration (mins)</label>
+          <input id="ls-min" name="minutes" type="number" min="1" max="720" class="input mono" value="50" required>
+          <div class="ux-preset-row">
+            ${[25, 50, 90, 120].map(m => `<button type="button" class="ux-preset-btn" data-action="preset-log-min" data-min="${m}">${m}m</button>`).join('')}
+          </div>
         </div>
         <div class="field full">
           <label for="ls-ch">Chapter / Topic (optional)</label>
           <input id="ls-ch" name="chapter" class="input" placeholder="e.g. Definite Integration, Electrostatics">
         </div>
         <div class="field">
-          <label for="ls-q">Questions attempted</label>
+          <label for="ls-q">Questions Solved</label>
           <input id="ls-q" name="questions" type="number" min="0" class="input mono" value="0">
         </div>
         <div class="field">
-          <label for="ls-c">Correct answers</label>
+          <label for="ls-c">Correct Answers</label>
           <input id="ls-c" name="correct" type="number" min="0" class="input mono" value="0">
         </div>
         <div class="field full">
-          <label for="ls-notes">Notes (optional)</label>
+          <label for="ls-notes">Quick Notes (optional)</label>
           <textarea id="ls-notes" name="notes" class="textarea" placeholder="Key takeaways or weak areas"></textarea>
         </div>
       </form>`,
@@ -243,6 +261,7 @@
       const c = Math.max(0, Math.min(q, Number(fd.get('correct')) || 0));
       const date = fd.get('date') || S.todayYMD();
       const subjectId = fd.get('subjectId');
+      try { if (subjectId) localStorage.setItem('studyos.lastSubjectId', String(subjectId)); } catch (_) {}
       state.data.sessions.push({
         id: S.uid(),
         date,
@@ -860,9 +879,56 @@
 
   // Global event delegation
   document.addEventListener('click', e => {
+    const insideProfileWrap = e.target.closest('.ux-profile-wrap');
+    if (!insideProfileWrap) {
+      closeProfileMenu();
+    } else if (e.target.closest('.ux-menu-item') && !e.target.closest('[data-action="toggle-profile-menu"]')) {
+      closeProfileMenu();
+    }
+
     const target = e.target.closest('[data-action]');
     if (!target) return;
     const act = target.dataset.action;
+
+    if (act === 'toggle-profile-menu') {
+      const menu = document.getElementById('ux-profile-menu');
+      const btn = document.getElementById('ux-profile-menu-btn');
+      if (!menu) return;
+      const opening = menu.hidden;
+      menu.hidden = !opening;
+      if (btn) btn.setAttribute('aria-expanded', opening ? 'true' : 'false');
+      return;
+    }
+    if (act === 'set-settings-tab') {
+      state.settingsTab = target.dataset.tab || 'profile';
+      renderMain();
+      return;
+    }
+    if (act === 'open-settings-tab') {
+      state.settingsTab = target.dataset.tab || 'profile';
+      state.view = 'settings';
+      document.body.classList.remove('nav-open');
+      if (state.view !== 'focus') document.body.classList.remove('focus-fullscreen');
+      render();
+      window.scrollTo({ top: 0, behavior: 'instant' });
+      return;
+    }
+    if (act === 'hide-quickstart') {
+      try { localStorage.setItem('studyos.hideQuickStart', '1'); } catch (_) {}
+      renderMain();
+      return;
+    }
+    if (act === 'show-quickstart') {
+      try { localStorage.removeItem('studyos.hideQuickStart'); } catch (_) {}
+      renderMain();
+      return;
+    }
+    if (act === 'preset-log-min') {
+      const input = document.getElementById('ls-min');
+      if (input) input.value = String(Number(target.dataset.min) || 50);
+      target.parentElement?.querySelectorAll('.ux-preset-btn').forEach(b => b.classList.toggle('active', b === target));
+      return;
+    }
 
     if (act === 'modal-backdrop') {
       if (e.target === target) closeModal();
@@ -875,6 +941,7 @@
     if (act === 'go') {
       state.view = target.dataset.view;
       document.body.classList.remove('nav-open');
+      closeProfileMenu();
       if (state.view !== 'focus') document.body.classList.remove('focus-fullscreen');
       render();
       window.scrollTo({ top: 0, behavior: 'instant' });
@@ -1224,6 +1291,7 @@
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape') {
       closeModal();
+      closeProfileMenu();
       toggleFocusFullscreen(true);
       document.body.classList.remove('nav-open');
       return;
