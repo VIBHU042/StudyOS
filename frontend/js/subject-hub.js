@@ -148,7 +148,13 @@ window.StudySubjectHub = (function () {
       .sh-day-row{padding:8px 10px;border-top:1px solid var(--border,rgba(255,255,255,.07));font-size:12px;display:flex;flex-direction:column;gap:4px}
       .sh-live-hint{font-size:12px;font-weight:600;color:var(--accent,#3b82f6)}
       .sh-err{font-size:12px;color:var(--bad,#ef4444);font-weight:500}
-      @media(max-width:640px){.sh-grid2,.sh-grid3{grid-template-columns:1fr}.sh-modal{max-height:94vh;border-radius:14px}}
+      .sh-btn-del{color:var(--bad,#ef4444);border-color:rgba(239,68,68,.35)}
+      .sh-btn-del:hover{background:rgba(239,68,68,.12)}
+      .sh-toast-wrap{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:10060;display:flex;flex-direction:column;gap:8px;align-items:center;pointer-events:none;width:min(92vw,440px)}
+      .sh-toast{pointer-events:auto;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 15px;border-radius:12px;background:#111827;color:#f9fafb;border:1px solid rgba(255,255,255,.16);box-shadow:0 12px 32px rgba(0,0,0,.45);font-size:13px;font-weight:600;width:100%}
+      .sh-toast-undo{background:var(--accent,#3b82f6);color:#fff;border:none;border-radius:8px;padding:5px 10px;font-size:12px;font-weight:700;cursor:pointer;flex-shrink:0}
+      @media(max-width:768px){.sh-backdrop{backdrop-filter:none;-webkit-backdrop-filter:none;background:rgba(0,0,0,.72)}}
+      @media(max-width:640px){.sh-grid2,.sh-grid3{grid-template-columns:1fr}.sh-modal{max-height:94vh;border-radius:14px}.sh-toast-wrap{bottom:78px}}
     `;
     document.head.appendChild(st);
   }
@@ -159,6 +165,87 @@ window.StudySubjectHub = (function () {
   let subMode = 'hub'; // hub | lec | prac | newch | editses | act:<key>
   let editingSessionId = null;
   let lapRows = [];
+  let isSubmitting = false;
+  let lastSubmitFp = '';
+  let lastSubmitAt = 0;
+  let lastAnalyticsSig = '';
+  let selfMutating = false;
+  let mountRaf = 0;
+
+  function showActionToast(msg, onUndo) {
+    let wrap = document.getElementById('sh-toast-wrap');
+    if (!wrap) {
+      wrap = document.createElement('div');
+      wrap.id = 'sh-toast-wrap';
+      wrap.className = 'sh-toast-wrap';
+      document.body.appendChild(wrap);
+    }
+    const el = document.createElement('div');
+    el.className = 'sh-toast';
+    const text = document.createElement('span');
+    text.textContent = msg;
+    el.appendChild(text);
+    let timer = null;
+    if (typeof onUndo === 'function') {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'sh-toast-undo';
+      btn.textContent = 'Undo';
+      btn.addEventListener('click', () => {
+        if (timer) clearTimeout(timer);
+        el.remove();
+        onUndo();
+      });
+      el.appendChild(btn);
+    }
+    wrap.appendChild(el);
+    timer = setTimeout(() => el.remove(), typeof onUndo === 'function' ? 8000 : 3500);
+  }
+
+  function isDuplicateSubmit(fp) {
+    const now = Date.now();
+    if (fp && fp === lastSubmitFp && now - lastSubmitAt < 3000) return true;
+    lastSubmitFp = fp;
+    lastSubmitAt = now;
+    return false;
+  }
+
+  function recalcChapterVposLocal(data, chapterId) {
+    if (!data || !chapterId) return;
+    const ch = (data.chapters || []).find(c => c.id === chapterId);
+    if (!ch) return;
+    const chName = String(ch.name || '').trim().toLowerCase();
+    let maxEnd = 0;
+    let sumWatched = 0;
+    for (const s of (data.sessions || [])) {
+      const match = (s.chapterId && s.chapterId === ch.id)
+        || (chName && String(s.chapter || s.chapterName || '').trim().toLowerCase() === chName);
+      if (!match) continue;
+      if (s.lectureEndSec != null && Number(s.lectureEndSec) > maxEnd) maxEnd = Number(s.lectureEndSec);
+      if (s.lectureStartSec != null && s.lectureEndSec != null && Number(s.lectureEndSec) >= Number(s.lectureStartSec)) {
+        sumWatched += (Number(s.lectureEndSec) - Number(s.lectureStartSec));
+      }
+    }
+    ch.lastVideoTimestampSec = Math.max(0, Math.round(maxEnd || sumWatched));
+  }
+
+  function deleteSessionById(sid, silent = false) {
+    const data = getData();
+    if (!data || !sid) return false;
+    const idx = (data.sessions || []).findIndex(s => s.id === sid);
+    if (idx === -1) return false;
+    const removed = data.sessions[idx];
+    data.sessions.splice(idx, 1);
+    if (removed.chapterId) recalcChapterVposLocal(data, removed.chapterId);
+    else if (removed.chapter) {
+      const ch = (data.chapters || []).find(c => String(c.name || '').trim().toLowerCase() === String(removed.chapter).trim().toLowerCase());
+      if (ch) recalcChapterVposLocal(data, ch.id);
+    }
+    lastAnalyticsSig = '';
+    persist('');
+    if (!silent) showActionToast('✓ Session deleted');
+    return true;
+  }
 
   try { activeChapterIdBySub = JSON.parse(localStorage.getItem('studyos.activeChapters') || '{}'); } catch (_) {}
 
@@ -488,7 +575,7 @@ window.StudySubjectHub = (function () {
               <div><b>${esc(s.chapter || sub.name)}</b><div style="font-size:11.5px;color:var(--muted)">${esc(parts.join(' · '))}</div></div>
               <div class="sh-row">
                 <button type="button" class="btn btn-ghost btn-sm" data-sh="edit-ses" data-sid="${esc(s.id)}">Edit</button>
-                <button type="button" class="btn btn-ghost btn-sm" style="color:var(--bad,#ef4444)" data-sh="del-ses" data-sid="${esc(s.id)}">Remove</button>
+                <button type="button" class="btn btn-sm sh-btn-del" data-sh="del-ses" data-sid="${esc(s.id)}">Delete</button>
               </div>
             </div>`;
           }).join('') : `<div style="font-size:12.5px;color:var(--muted)">No sessions logged today for ${esc(sub.name)} yet.</div>`}
@@ -530,36 +617,59 @@ window.StudySubjectHub = (function () {
 
   function bindHubForms(sub, data) {
     const errBox = () => document.getElementById('sh-form-err');
+    const lockBtn = (form) => {
+      const btn = form?.querySelector('button[type="submit"]');
+      if (!btn) return () => {};
+      const orig = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = 'Saving…';
+      return () => { btn.disabled = false; btn.textContent = orig; };
+    };
 
     document.getElementById('sh-newch-form')?.addEventListener('submit', (e) => {
       e.preventDefault();
+      if (isSubmitting) return;
       const fd = new FormData(e.target);
       const name = String(fd.get('name') || '').trim();
       const lenMin = Math.max(0, (Number(fd.get('lenH')) || 0) * 60 + (Number(fd.get('lenM')) || 0));
       if (!name) { errBox().textContent = 'Enter a chapter name.'; return; }
-      const ch = {
-        id: makeId('ch'),
-        subjectId: sub.id,
-        name,
-        status: 'In Progress',
-        confidence: 3,
-        lectureTotalMin: lenMin,
-        lastVideoTimestampSec: 0,
-        practiceTarget: 25,
-        notes: '',
-        url: String(fd.get('url') || '').trim(),
-        createdAt: Date.now()
-      };
-      data.chapters = data.chapters || [];
-      data.chapters.push(ch);
-      saveActiveChapter(sub.id, ch.id);
-      subMode = 'hub';
-      persist(`Created chapter: ${name}`);
-      renderHub();
+      const fp = `newch:${sub.id}:${name.toLowerCase()}:${lenMin}`;
+      if (isDuplicateSubmit(fp)) return;
+      isSubmitting = true;
+      const unlock = lockBtn(e.target);
+      try {
+        const ch = {
+          id: makeId('ch'),
+          subjectId: sub.id,
+          name,
+          status: 'In Progress',
+          confidence: 3,
+          lectureTotalMin: lenMin,
+          lastVideoTimestampSec: 0,
+          practiceTarget: 25,
+          notes: '',
+          url: String(fd.get('url') || '').trim(),
+          createdAt: Date.now()
+        };
+        data.chapters = data.chapters || [];
+        data.chapters.push(ch);
+        saveActiveChapter(sub.id, ch.id);
+        subMode = 'hub';
+        lastAnalyticsSig = '';
+        renderHub();
+        persist('');
+        showActionToast(`✓ Chapter created · ${name}`);
+      } catch (err) {
+        unlock();
+        if (errBox()) errBox().textContent = err?.message || 'Could not create chapter.';
+      } finally {
+        isSubmitting = false;
+      }
     });
 
     document.getElementById('sh-lec-form')?.addEventListener('submit', (e) => {
       e.preventDefault();
+      if (isSubmitting) return;
       const fd = new FormData(e.target);
       const activeCh = getActiveChapter(data, sub.id);
       if (!activeCh) return;
@@ -572,33 +682,51 @@ window.StudySubjectHub = (function () {
         errBox().textContent = `Video watched (${fmtDur(agg.videoWatchedMin)} + ${fmtDur(vidMin)} = ${fmtDur(agg.videoWatchedMin + vidMin)}) would exceed chapter length (${fmtDur(agg.videoTotalMin)}).`;
         return;
       }
-      const startSec = Math.max(0, Number(activeCh.lastVideoTimestampSec) || 0);
-      const endSec = startSec + vidMin * 60;
-      activeCh.lastVideoTimestampSec = endSec;
-      data.sessions = data.sessions || [];
-      data.sessions.unshift({
-        id: makeId('ses'),
-        date: todayYMD(),
-        subjectId: sub.id,
-        chapterId: activeCh.id,
-        chapter: activeCh.name,
-        activity: 'Lecture',
-        minutes: Math.max(1, actMin || vidMin),
-        questions: lecQs,
-        correct: 0,
-        lectureStartSec: vidMin > 0 ? startSec : null,
-        lectureEndSec: vidMin > 0 ? endSec : null,
-        notes: String(fd.get('notes') || '').trim(),
-        source: 'manual',
-        createdAt: Date.now()
-      });
-      subMode = 'hub';
-      persist(`Logged lecture progress (+${fmtDur(vidMin)} video)`);
-      renderHub();
+      const fp = `lec:${sub.id}:${activeCh.id}:${vidMin}:${actMin}:${lecQs}`;
+      if (isDuplicateSubmit(fp)) return;
+      isSubmitting = true;
+      const unlock = lockBtn(e.target);
+      try {
+        const startSec = Math.max(0, Number(activeCh.lastVideoTimestampSec) || 0);
+        const endSec = startSec + vidMin * 60;
+        activeCh.lastVideoTimestampSec = endSec;
+        const sesId = makeId('ses');
+        data.sessions = data.sessions || [];
+        data.sessions.unshift({
+          id: sesId,
+          date: todayYMD(),
+          subjectId: sub.id,
+          chapterId: activeCh.id,
+          chapter: activeCh.name,
+          activity: 'Lecture',
+          minutes: Math.max(1, actMin || vidMin),
+          questions: lecQs,
+          correct: 0,
+          lectureStartSec: vidMin > 0 ? startSec : null,
+          lectureEndSec: vidMin > 0 ? endSec : null,
+          notes: String(fd.get('notes') || '').trim(),
+          source: 'manual',
+          createdAt: Date.now()
+        });
+        subMode = 'hub';
+        lastAnalyticsSig = '';
+        renderHub();
+        persist('');
+        showActionToast(
+          `✓ Lecture saved · ${fmtDur(vidMin || actMin)} (${activeCh.name})`,
+          () => { deleteSessionById(sesId, true); renderHub(); showActionToast('↩ Undone'); }
+        );
+      } catch (err) {
+        unlock();
+        if (errBox()) errBox().textContent = err?.message || 'Could not save lecture.';
+      } finally {
+        isSubmitting = false;
+      }
     });
 
     document.getElementById('sh-prac-form')?.addEventListener('submit', (e) => {
       e.preventDefault();
+      if (isSubmitting) return;
       const fd = new FormData(e.target);
       const activeCh = getActiveChapter(data, sub.id);
       if (!activeCh) return;
@@ -608,29 +736,47 @@ window.StudySubjectHub = (function () {
       if (q < 1) { errBox().textContent = 'Enter at least 1 question attempted.'; return; }
       if (c > q) { errBox().textContent = 'Correct answers cannot exceed attempted.'; return; }
       if (actMin < 1) { errBox().textContent = 'Enter actual practice time (>= 1m).'; return; }
-      data.sessions = data.sessions || [];
-      data.sessions.unshift({
-        id: makeId('ses'),
-        date: todayYMD(),
-        subjectId: sub.id,
-        chapterId: activeCh.id,
-        chapter: activeCh.name,
-        activity: 'Practice',
-        minutes: actMin,
-        questions: q,
-        correct: c,
-        incorrect: Math.max(0, q - c),
-        notes: String(fd.get('notes') || '').trim(),
-        source: 'manual',
-        createdAt: Date.now()
-      });
-      subMode = 'hub';
-      persist(`Logged practice (${c}/${q} correct)`);
-      renderHub();
+      const fp = `prac:${sub.id}:${activeCh.id}:${q}:${c}:${actMin}`;
+      if (isDuplicateSubmit(fp)) return;
+      isSubmitting = true;
+      const unlock = lockBtn(e.target);
+      try {
+        const sesId = makeId('ses');
+        data.sessions = data.sessions || [];
+        data.sessions.unshift({
+          id: sesId,
+          date: todayYMD(),
+          subjectId: sub.id,
+          chapterId: activeCh.id,
+          chapter: activeCh.name,
+          activity: 'Practice',
+          minutes: actMin,
+          questions: q,
+          correct: c,
+          incorrect: Math.max(0, q - c),
+          notes: String(fd.get('notes') || '').trim(),
+          source: 'manual',
+          createdAt: Date.now()
+        });
+        subMode = 'hub';
+        lastAnalyticsSig = '';
+        renderHub();
+        persist('');
+        showActionToast(
+          `✓ Practice saved · ${q} Qs (${c} correct)`,
+          () => { deleteSessionById(sesId, true); renderHub(); showActionToast('↩ Undone'); }
+        );
+      } catch (err) {
+        unlock();
+        if (errBox()) errBox().textContent = err?.message || 'Could not save practice.';
+      } finally {
+        isSubmitting = false;
+      }
     });
 
     document.getElementById('sh-act-form')?.addEventListener('submit', (e) => {
       e.preventDefault();
+      if (isSubmitting) return;
       const form = e.target;
       const actKey = form.dataset.act || 'Study';
       const fd = new FormData(form);
@@ -641,31 +787,50 @@ window.StudySubjectHub = (function () {
       const c = Math.max(0, Math.round(Number(fd.get('correct')) || 0));
       const u = Math.max(0, Math.round(Number(fd.get('unanswered')) || 0));
       if (c > q) { errBox().textContent = 'Correct answers cannot exceed attempted.'; return; }
-      data.sessions = data.sessions || [];
-      data.sessions.unshift({
-        id: makeId('ses'),
-        date: todayYMD(),
-        subjectId: sub.id,
-        chapter: String(fd.get('chapter') || '').trim(),
-        activity: actKey === 'lr_prac' ? 'Practice' : actKey,
-        minutes: actMin,
-        questions: q,
-        correct: c,
-        incorrect: Math.max(0, q - c),
-        unanswered: u,
-        lectureStartSec: vidMin > 0 ? 0 : null,
-        lectureEndSec: vidMin > 0 ? vidMin * 60 : null,
-        notes: String(fd.get('notes') || '').trim(),
-        source: 'manual',
-        createdAt: Date.now()
-      });
-      subMode = 'hub';
-      persist(`Logged ${actKey === 'lr_prac' ? 'Practice' : actKey} (${fmtDur(actMin)})`);
-      renderHub();
+      const fp = `act:${sub.id}:${actKey}:${actMin}:${q}:${c}`;
+      if (isDuplicateSubmit(fp)) return;
+      isSubmitting = true;
+      const unlock = lockBtn(form);
+      try {
+        const sesId = makeId('ses');
+        const label = actKey === 'lr_prac' ? 'Practice' : actKey;
+        data.sessions = data.sessions || [];
+        data.sessions.unshift({
+          id: sesId,
+          date: todayYMD(),
+          subjectId: sub.id,
+          chapter: String(fd.get('chapter') || '').trim(),
+          activity: label,
+          minutes: actMin,
+          questions: q,
+          correct: c,
+          incorrect: Math.max(0, q - c),
+          unanswered: u,
+          lectureStartSec: vidMin > 0 ? 0 : null,
+          lectureEndSec: vidMin > 0 ? vidMin * 60 : null,
+          notes: String(fd.get('notes') || '').trim(),
+          source: 'manual',
+          createdAt: Date.now()
+        });
+        subMode = 'hub';
+        lastAnalyticsSig = '';
+        renderHub();
+        persist('');
+        showActionToast(
+          `✓ ${label} saved · ${fmtDur(actMin)}`,
+          () => { deleteSessionById(sesId, true); renderHub(); showActionToast('↩ Undone'); }
+        );
+      } catch (err) {
+        unlock();
+        if (errBox()) errBox().textContent = err?.message || 'Could not save session.';
+      } finally {
+        isSubmitting = false;
+      }
     });
 
     document.getElementById('sh-edit-ses-form')?.addEventListener('submit', (e) => {
       e.preventDefault();
+      if (isSubmitting) return;
       const ses = (data.sessions || []).find(s => s.id === editingSessionId);
       if (!ses) return;
       const fd = new FormData(e.target);
@@ -674,22 +839,34 @@ window.StudySubjectHub = (function () {
       const q = Math.max(0, Math.round(Number(fd.get('questions')) || 0));
       const c = Math.max(0, Math.round(Number(fd.get('correct')) || 0));
       if (c > q) { errBox().textContent = 'Correct answers cannot exceed attempted.'; return; }
-      ses.activity = String(fd.get('activity') || ses.activity);
-      ses.chapter = String(fd.get('chapter') || '').trim();
-      ses.minutes = actMin;
-      ses.questions = q;
-      ses.correct = c;
-      ses.incorrect = Math.max(0, q - c);
-      if (vidMin > 0) {
-        const base = ses.lectureStartSec != null ? Number(ses.lectureStartSec) : 0;
-        ses.lectureStartSec = base;
-        ses.lectureEndSec = base + vidMin * 60;
+      isSubmitting = true;
+      const unlock = lockBtn(e.target);
+      try {
+        ses.activity = String(fd.get('activity') || ses.activity);
+        ses.chapter = String(fd.get('chapter') || '').trim();
+        ses.minutes = actMin;
+        ses.questions = q;
+        ses.correct = c;
+        ses.incorrect = Math.max(0, q - c);
+        if (vidMin > 0) {
+          const base = ses.lectureStartSec != null ? Number(ses.lectureStartSec) : 0;
+          ses.lectureStartSec = base;
+          ses.lectureEndSec = base + vidMin * 60;
+        }
+        ses.notes = String(fd.get('notes') || '').trim();
+        if (ses.chapterId) recalcChapterVposLocal(data, ses.chapterId);
+        editingSessionId = null;
+        subMode = 'hub';
+        lastAnalyticsSig = '';
+        renderHub();
+        persist('');
+        showActionToast('✓ Session updated');
+      } catch (err) {
+        unlock();
+        if (errBox()) errBox().textContent = err?.message || 'Could not update session.';
+      } finally {
+        isSubmitting = false;
       }
-      ses.notes = String(fd.get('notes') || '').trim();
-      editingSessionId = null;
-      subMode = 'hub';
-      persist('Session updated');
-      renderHub();
     });
   }
 
@@ -850,6 +1027,7 @@ window.StudySubjectHub = (function () {
   }
 
   function saveAllLaps() {
+    if (isSubmitting) return;
     const data = getData();
     if (!data) return;
     const errEl = document.getElementById('sh-lap-err');
@@ -881,38 +1059,70 @@ window.StudySubjectHub = (function () {
       toInsert.push({ r, ch, mins, qs, cor: Math.min(qs, cor), startSec, endSec });
     }
 
-    data.sessions = data.sessions || [];
-    for (const item of toInsert) {
-      if (item.ch && item.endSec != null && item.endSec > (item.ch.lastVideoTimestampSec || 0)) {
-        item.ch.lastVideoTimestampSec = item.endSec;
-      }
-      data.sessions.unshift({
-        id: item.r.id,
-        date: todayYMD(),
-        subjectId: item.r.subjectId,
-        chapterId: item.ch?.id || null,
-        chapter: item.ch?.name || '',
-        activity: item.r.activity || 'Lecture',
-        minutes: item.mins,
-        questions: item.qs,
-        correct: item.cor,
-        incorrect: Math.max(0, item.qs - item.cor),
-        lectureStartSec: item.startSec,
-        lectureEndSec: item.endSec,
-        notes: String(item.r.notes || '').trim(),
-        source: 'focus',
-        createdAt: Date.now()
-      });
-      try { localStorage.setItem('studyos.lastSubjectId', item.r.subjectId); } catch (_) {}
-    }
+    const fp = `laps:${toInsert.map(x => `${x.r.subjectId}:${x.r.activity}:${x.mins}:${x.endSec}`).join('|')}`;
+    if (isDuplicateSubmit(fp)) return;
+    isSubmitting = true;
+    const saveBtn = document.querySelector('[data-sh="save-laps"]');
+    if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = 'Saving…'; }
 
-    closeModal();
-    persist(`Saved ${toInsert.length} study lap${toInsert.length > 1 ? 's' : ''}`);
+    try {
+      const insertedIds = [];
+      data.sessions = data.sessions || [];
+      for (const item of toInsert) {
+        if (item.ch && item.endSec != null && item.endSec > (item.ch.lastVideoTimestampSec || 0)) {
+          item.ch.lastVideoTimestampSec = item.endSec;
+        }
+        insertedIds.push(item.r.id);
+        data.sessions.unshift({
+          id: item.r.id,
+          date: todayYMD(),
+          subjectId: item.r.subjectId,
+          chapterId: item.ch?.id || null,
+          chapter: item.ch?.name || '',
+          activity: item.r.activity || 'Lecture',
+          minutes: item.mins,
+          questions: item.qs,
+          correct: item.cor,
+          incorrect: Math.max(0, item.qs - item.cor),
+          lectureStartSec: item.startSec,
+          lectureEndSec: item.endSec,
+          notes: String(item.r.notes || '').trim(),
+          source: 'focus',
+          createdAt: Date.now()
+        });
+        try { localStorage.setItem('studyos.lastSubjectId', item.r.subjectId); } catch (_) {}
+      }
+
+      lastAnalyticsSig = '';
+      closeModal();
+      persist('');
+      showActionToast(
+        `✓ Saved ${toInsert.length} study lap${toInsert.length > 1 ? 's' : ''}`,
+        () => {
+          insertedIds.forEach(id => deleteSessionById(id, true));
+          showActionToast('↩ Undone');
+        }
+      );
+    } catch (err) {
+      if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = `Save ${lapRows.length} Lap${lapRows.length > 1 ? 's' : ''}`; }
+      if (errEl) errEl.textContent = err?.message || 'Could not save laps.';
+    } finally {
+      isSubmitting = false;
+    }
   }
   const qSafe = (n) => Math.max(0, n);
 
   // Rich Chapter Analytics Panel (mounted inside Subjects & Chapters view)
+  function computeAnalyticsSig(data) {
+    const chs = data?.chapters || [];
+    const ses = data?.sessions || [];
+    const lastSes = ses[0]?.id || '';
+    const vposSum = chs.reduce((a, c) => a + (Number(c.lastVideoTimestampSec) || 0) + (Number(c.lectureTotalMin) || 0), 0);
+    return `${chs.length}:${ses.length}:${lastSes}:${vposSum}`;
+  }
+
   function mountChapterAnalytics() {
+    if (selfMutating) return;
     const view = getApp()?.getView?.();
     if (view !== 'subjects') return;
     const container = document.querySelector('#view-root') || document.querySelector('.view-body') || document.querySelector('main');
@@ -920,95 +1130,127 @@ window.StudySubjectHub = (function () {
     let host = document.getElementById('sh-chapter-analytics');
     const data = getData();
     if (!data || !(data.chapters || []).length) {
-      if (host) host.remove();
+      if (host) {
+        selfMutating = true;
+        try { host.remove(); } finally { selfMutating = false; }
+      }
+      lastAnalyticsSig = '';
       return;
     }
+    const sig = computeAnalyticsSig(data);
+    if (host && host.parentElement === container && sig === lastAnalyticsSig) return;
+    lastAnalyticsSig = sig;
+
     injectStyles();
-    if (!host) {
-      host = document.createElement('section');
-      host.id = 'sh-chapter-analytics';
-      host.style.cssText = 'margin-top:20px;display:flex;flex-direction:column;gap:14px';
-      container.appendChild(host);
-    }
+    selfMutating = true;
+    try {
+      if (!host) {
+        host = document.createElement('section');
+        host.id = 'sh-chapter-analytics';
+        host.style.cssText = 'margin-top:20px;display:flex;flex-direction:column;gap:14px';
+        container.appendChild(host);
+      }
 
-    const subsMap = new Map((data.subjects || []).map(s => [s.id, s]));
-    const chapters = [...(data.chapters || [])].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+      const subsMap = new Map((data.subjects || []).map(s => [s.id, s]));
+      const chapters = [...(data.chapters || [])].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
 
-    host.innerHTML = `
-      <div class="sh-row" style="justify-content:space-between;padding:0 2px">
-        <h3 style="margin:0;font-size:16px;font-weight:700">Chapter Analytics Breakdown (${chapters.length})</h3>
-        <span style="font-size:12px;color:var(--muted)">Actual study time &amp; video progress tracked separately</span>
-      </div>
-      ${chapters.map((ch) => {
-        const sub = subsMap.get(ch.subjectId);
-        const agg = aggregateChapter(ch, data.sessions || []);
-        const done = ['Mastered', 'Revised', 'Completed'].includes(ch.status);
-        const created = ch.createdAt ? new Date(ch.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
-        return `
-          <div class="sh-ch-card">
-            <div class="sh-row" style="justify-content:space-between">
-              <div>
-                <div style="font-size:15.5px;font-weight:700">${esc(ch.name)}</div>
-                <div style="font-size:12px;color:var(--muted)">${esc(sub?.name || 'Subject')}${created ? ` · Added ${esc(created)}` : ''}</div>
-              </div>
-              <div class="sh-row">
-                <span class="badge ${done ? 'badge-ok' : 'badge-accent'}">${done ? 'Completed' : 'In progress'}</span>
-                <button type="button" class="btn btn-sm" data-sh="open-hub" data-subid="${esc(ch.subjectId)}">Log Progress</button>
-              </div>
-            </div>
-            <div>
-              <div class="sh-row" style="justify-content:space-between;font-size:12px;margin-bottom:4px">
-                <span>Video progress</span>
-                <span class="mono" style="font-weight:700;color:var(--accent)">${agg.videoPct}% video</span>
-              </div>
-              <div class="sh-bar"><div class="sh-bar-fill" style="width:${agg.videoPct}%"></div></div>
-            </div>
-            <div class="sh-metrics">
-              <div class="sh-metric"><div class="sh-metric-k">Video watched</div><div class="sh-metric-v">${fmtDur(agg.videoWatchedMin)}${agg.videoTotalMin ? ` / ${fmtDur(agg.videoTotalMin)}` : ''}</div></div>
-              <div class="sh-metric"><div class="sh-metric-k">Actual study time</div><div class="sh-metric-v">${fmtDur(agg.actualMin)}</div></div>
-              <div class="sh-metric"><div class="sh-metric-k">Lecture questions</div><div class="sh-metric-v">${agg.lectureQs}</div></div>
-              <div class="sh-metric"><div class="sh-metric-k">Practice questions</div><div class="sh-metric-v">${agg.practiceQs}</div></div>
-              <div class="sh-metric"><div class="sh-metric-k">Total questions</div><div class="sh-metric-v">${agg.totalQs}</div></div>
-              <div class="sh-metric"><div class="sh-metric-k">Practice accuracy</div><div class="sh-metric-v">${agg.practiceAccuracy != null ? `${agg.practiceAccuracy}%` : '—'}</div></div>
-              <div class="sh-metric"><div class="sh-metric-k">Practice time</div><div class="sh-metric-v">${fmtDur(agg.practiceMin)}</div></div>
-            </div>
-            ${agg.activeDays > 0 ? `
-              <details class="sh-ch-details">
-                <summary>View daily study history · ${agg.activeDays} active day${agg.activeDays > 1 ? 's' : ''}</summary>
-                <div style="margin-top:6px">
-                  ${agg.byDay.map(d => `
-                    <div class="sh-day-row">
-                      <div class="sh-row" style="justify-content:space-between">
-                        <b>${esc(d.date)}</b>
-                        <span style="color:var(--muted)">
-                          ${d.lectureMin ? `Lecture: ${fmtDur(d.lectureMin)}` : ''}
-                          ${d.videoMin ? ` · Video: ${fmtDur(d.videoMin)}` : ''}
-                          ${d.practiceMin ? ` · Practice: ${fmtDur(d.practiceMin)}` : ''}
-                          ${d.practiceQs ? ` · ${d.practiceQs} Qs (${d.practiceCorrect} ✓)` : ''}
-                          ${d.lectureQs ? ` · ${d.lectureQs} lec Qs` : ''}
-                        </span>
-                      </div>
-                    </div>`).join('')}
+      host.innerHTML = `
+        <div class="sh-row" style="justify-content:space-between;padding:0 2px">
+          <h3 style="margin:0;font-size:16px;font-weight:700">Chapter Analytics Breakdown (${chapters.length})</h3>
+          <span style="font-size:12px;color:var(--muted)">Actual study time &amp; video progress tracked separately</span>
+        </div>
+        ${chapters.map((ch) => {
+          const sub = subsMap.get(ch.subjectId);
+          const agg = aggregateChapter(ch, data.sessions || []);
+          const done = ['Mastered', 'Revised', 'Completed'].includes(ch.status);
+          const created = ch.createdAt ? new Date(ch.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+          return `
+            <div class="sh-ch-card">
+              <div class="sh-row" style="justify-content:space-between">
+                <div>
+                  <div style="font-size:15.5px;font-weight:700">${esc(ch.name)}</div>
+                  <div style="font-size:12px;color:var(--muted)">${esc(sub?.name || 'Subject')}${created ? ` · Added ${esc(created)}` : ''}</div>
                 </div>
-              </details>` : ''}
-          </div>`;
-      }).join('')}`;
+                <div class="sh-row">
+                  <span class="badge ${done ? 'badge-ok' : 'badge-accent'}">${done ? 'Completed' : 'In progress'}</span>
+                  <button type="button" class="btn btn-sm" data-sh="open-hub" data-subid="${esc(ch.subjectId)}">Log Progress</button>
+                </div>
+              </div>
+              <div>
+                <div class="sh-row" style="justify-content:space-between;font-size:12px;margin-bottom:4px">
+                  <span>Video progress</span>
+                  <span class="mono" style="font-weight:700;color:var(--accent)">${agg.videoPct}% video</span>
+                </div>
+                <div class="sh-bar"><div class="sh-bar-fill" style="width:${agg.videoPct}%"></div></div>
+              </div>
+              <div class="sh-metrics">
+                <div class="sh-metric"><div class="sh-metric-k">Video watched</div><div class="sh-metric-v">${fmtDur(agg.videoWatchedMin)}${agg.videoTotalMin ? ` / ${fmtDur(agg.videoTotalMin)}` : ''}</div></div>
+                <div class="sh-metric"><div class="sh-metric-k">Actual study time</div><div class="sh-metric-v">${fmtDur(agg.actualMin)}</div></div>
+                <div class="sh-metric"><div class="sh-metric-k">Lecture questions</div><div class="sh-metric-v">${agg.lectureQs}</div></div>
+                <div class="sh-metric"><div class="sh-metric-k">Practice questions</div><div class="sh-metric-v">${agg.practiceQs}</div></div>
+                <div class="sh-metric"><div class="sh-metric-k">Total questions</div><div class="sh-metric-v">${agg.totalQs}</div></div>
+                <div class="sh-metric"><div class="sh-metric-k">Practice accuracy</div><div class="sh-metric-v">${agg.practiceAccuracy != null ? `${agg.practiceAccuracy}%` : '—'}</div></div>
+                <div class="sh-metric"><div class="sh-metric-k">Practice time</div><div class="sh-metric-v">${fmtDur(agg.practiceMin)}</div></div>
+              </div>
+              ${agg.activeDays > 0 ? `
+                <details class="sh-ch-details">
+                  <summary>View daily study history · ${agg.activeDays} active day${agg.activeDays > 1 ? 's' : ''}</summary>
+                  <div style="margin-top:6px">
+                    ${agg.byDay.map(d => `
+                      <div class="sh-day-row">
+                        <div class="sh-row" style="justify-content:space-between">
+                          <b>${esc(d.date)}</b>
+                          <span style="color:var(--muted)">
+                            ${d.lectureMin ? `Lecture: ${fmtDur(d.lectureMin)}` : ''}
+                            ${d.videoMin ? ` · Video: ${fmtDur(d.videoMin)}` : ''}
+                            ${d.practiceMin ? ` · Practice: ${fmtDur(d.practiceMin)}` : ''}
+                            ${d.practiceQs ? ` · ${d.practiceQs} Qs (${d.practiceCorrect} ✓)` : ''}
+                            ${d.lectureQs ? ` · ${d.lectureQs} lec Qs` : ''}
+                          </span>
+                        </div>
+                        <div style="display:flex;flex-direction:column;gap:4px;margin-top:4px">
+                          ${d.sessions.map(s => {
+                            const vm = (s.lectureStartSec != null && s.lectureEndSec != null && s.lectureEndSec >= s.lectureStartSec)
+                              ? Math.round((s.lectureEndSec - s.lectureStartSec) / 60) : 0;
+                            const lbl = [s.activity || 'Study', fmtDur(s.minutes)];
+                            if (vm > 0) lbl.push(`video ${fmtDur(vm)}`);
+                            if (s.questions > 0) lbl.push(isLecAct(s.activity) ? `${s.questions} lec Qs` : `${s.questions} Qs/${s.correct}✓`);
+                            return `<div class="sh-row" style="justify-content:space-between;padding:4px 8px;border-radius:8px;background:rgba(128,128,128,.08)">
+                              <span style="font-size:11.5px;color:var(--muted)">${esc(lbl.join(' · '))}${s.notes ? ` — ${esc(s.notes)}` : ''}</span>
+                              ${s.id ? `<button type="button" class="btn btn-ghost btn-sm sh-btn-del" style="padding:2px 8px;font-size:11px" data-sh="del-ses-hist" data-sid="${esc(s.id)}">Delete</button>` : ''}
+                            </div>`;
+                          }).join('')}
+                        </div>
+                      </div>`).join('')}
+                  </div>
+                </details>` : ''}
+            </div>`;
+        }).join('')}`;
+    } finally {
+      selfMutating = false;
+    }
   }
 
   // Inject compact "Lap (h:mm)" trigger into Focus Center when running
   function mountFocusLapButton() {
+    if (selfMutating) return;
     if (getApp()?.getView?.() !== 'focus') return;
     if (document.getElementById('sh-focus-lap-btn')) return;
     const ctrlBar = document.querySelector('.timer-controls, .fc-controls, [data-action="timer-reset"]')?.parentElement;
     if (!ctrlBar) return;
-    const btn = document.createElement('button');
-    btn.id = 'sh-focus-lap-btn';
-    btn.type = 'button';
-    btn.className = 'btn';
-    btn.textContent = 'Lap (h:mm)';
-    btn.title = 'Log a study lap with video timeline (h:mm)';
-    btn.addEventListener('click', () => openLapModal());
-    ctrlBar.appendChild(btn);
+    selfMutating = true;
+    try {
+      const btn = document.createElement('button');
+      btn.id = 'sh-focus-lap-btn';
+      btn.type = 'button';
+      btn.className = 'btn';
+      btn.textContent = 'Lap (h:mm)';
+      btn.title = 'Log a study lap with video timeline (h:mm)';
+      btn.addEventListener('click', () => openLapModal());
+      ctrlBar.appendChild(btn);
+    } finally {
+      selfMutating = false;
+    }
   }
 
   // Global delegated click listener
@@ -1029,20 +1271,17 @@ window.StudySubjectHub = (function () {
           if (!arr.includes(activeSubId)) arr.push(activeSubId);
           localStorage.setItem('studyos.chapterSubjects', JSON.stringify(arr));
         } catch (_) {}
-        toast('Chapter tracking enabled for this subject!');
+        showActionToast('✓ Chapter tracking enabled');
         renderHub();
         return;
       }
       if (act === 'edit-ses') { editingSessionId = shEl.dataset.sid; subMode = 'editses'; renderHub(); return; }
       if (act === 'del-ses') {
-        const data = getData();
-        if (!data) return;
-        const idx = (data.sessions || []).findIndex(s => s.id === shEl.dataset.sid);
-        if (idx !== -1) {
-          data.sessions.splice(idx, 1);
-          persist('Session removed');
-          renderHub();
-        }
+        if (deleteSessionById(shEl.dataset.sid)) renderHub();
+        return;
+      }
+      if (act === 'del-ses-hist') {
+        deleteSessionById(shEl.dataset.sid);
         return;
       }
       if (act === 'add-lap') {
@@ -1104,16 +1343,24 @@ window.StudySubjectHub = (function () {
     }
   });
 
-  // Auto-mount chapter analytics and Focus lap button on view changes
+  // Debounced, self-mutation-safe observer (prevents the 100% CPU infinite lag loop!)
+  function scheduleMount() {
+    if (selfMutating || mountRaf) return;
+    mountRaf = requestAnimationFrame(() => {
+      mountRaf = 0;
+      mountChapterAnalytics();
+      mountFocusLapButton();
+    });
+  }
   const observer = new MutationObserver(() => {
-    mountChapterAnalytics();
-    mountFocusLapButton();
+    if (selfMutating) return;
+    scheduleMount();
   });
   function boot() {
     injectStyles();
     const root = document.getElementById('app') || document.body;
     observer.observe(root, { childList: true, subtree: true });
-    setTimeout(() => { mountChapterAnalytics(); mountFocusLapButton(); }, 400);
+    setTimeout(scheduleMount, 350);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();

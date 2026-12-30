@@ -1212,8 +1212,8 @@ body.focus-fullscreen .focus-fs-hint {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  z-index: 120;
-  max-width: 360px;
+  z-index: 10050;
+  max-width: 380px;
 }
 
 .toast {

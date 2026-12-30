@@ -416,16 +416,40 @@ router.delete('/sessions/:sessionId', asyncHandler(async (req, res) => {
   const prisma = getPrisma();
   const s = await prisma.studySession.findFirst({ where: { id: req.params.sessionId, workspaceId: req.workspace.id } });
   if (!s) throw notFound('Session not found');
-  await prisma.$transaction([
-    prisma.xpLedger.deleteMany({ where: { workspaceId: req.workspace.id, refId: s.id, refType: 'study_session' } }),
-    prisma.studySession.delete({ where: { id: s.id } })
-  ]);
+  const shouldRecalcChapter = Boolean(
+    s.chapterId && (s.lectureEndSec != null || String(s.activity || '').toLowerCase().includes('lec'))
+  );
+  let nextVposSec = null;
+  await prisma.$transaction(async (tx) => {
+    await tx.xpLedger.deleteMany({ where: { workspaceId: req.workspace.id, refId: s.id, refType: 'study_session' } });
+    await tx.studySession.delete({ where: { id: s.id } });
+    if (shouldRecalcChapter && tx.studySession?.findMany && tx.chapter?.update) {
+      const remaining = await tx.studySession.findMany({
+        where: { workspaceId: req.workspace.id, chapterId: s.chapterId }
+      });
+      let maxEnd = 0;
+      let sumWatched = 0;
+      for (const rem of remaining) {
+        if (rem.lectureEndSec != null && Number(rem.lectureEndSec) > maxEnd) {
+          maxEnd = Number(rem.lectureEndSec);
+        }
+        if (rem.lectureStartSec != null && rem.lectureEndSec != null && Number(rem.lectureEndSec) >= Number(rem.lectureStartSec)) {
+          sumWatched += (Number(rem.lectureEndSec) - Number(rem.lectureStartSec));
+        }
+      }
+      nextVposSec = Math.max(0, Math.round(maxEnd || sumWatched));
+      await tx.chapter.update({
+        where: { id: s.chapterId },
+        data: { lastVideoTimestampSec: nextVposSec }
+      });
+    }
+  });
   emitWorkspaceSync(req.app.get('io'), req.user.id, {
     workspaceId: req.workspace.id,
     sourceDeviceId: req.headers['x-studyos-device-id'] || null,
     reason: 'session_deleted'
   });
-  res.json({ ok: true });
+  res.json({ ok: true, chapterId: s.chapterId || null, lastVideoTimestampSec: nextVposSec });
 }));
 
 // Daily Routine Completions
