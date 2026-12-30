@@ -135,4 +135,24 @@ describe('v4.8 Stability Regression Guards', () => {
     assert.equal(normalizeDomain('https://www.studyos-1-t3e9.onrender.com/focus'), '');
     assert.equal(normalizeDomain('instagram.com'), 'instagram.com');
   });
+
+  it('verifies every StudyAPI.<method>() called across frontend/js/*.js is defined in frontend/js/api.js', () => {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const jsDir = path.resolve(__dirname, '../frontend/js');
+    const apiSrc = fs.readFileSync(path.join(jsDir, 'api.js'), 'utf8');
+    const defined = new Set();
+    for (const m of apiSrc.matchAll(/^\s*([a-zA-Z0-9_]+)\s*:\s*(?:\([^)]*\)|[a-zA-Z0-9_]+)\s*=>/gm)) {
+      defined.add(m[1]);
+    }
+    const missing = [];
+    for (const file of fs.readdirSync(jsDir)) {
+      if (!file.endsWith('.js') || file === 'api.js') continue;
+      const src = fs.readFileSync(path.join(jsDir, file), 'utf8');
+      for (const m of src.matchAll(/\b(?:StudyAPI|api)\.([a-zA-Z0-9_]+)\s*\(/g)) {
+        if (!defined.has(m[1])) missing.push(`${file}:${m[1]}`);
+      }
+    }
+    assert.deepEqual(missing, [], `Undefined StudyAPI methods referenced: ${missing.join(', ')}`);
+  });
 });

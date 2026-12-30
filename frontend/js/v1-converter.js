@@ -249,13 +249,27 @@
       return;
     }
     if (act === 'import' && lastRaw) {
+      el.disabled = true;
+      const origText = el.textContent;
+      el.textContent = 'Importing…';
       try {
-        const res = await window.StudyAPI.importBackup({ backup: lastRaw, applySettings: true });
-        await window.StudyCloudSync?.refreshActive?.();
+        const wid = window.StudySession?.getWorkspaceId?.();
+        const res = await window.StudyAPI.importBackup({
+          backup: lastRaw,
+          ...(wid ? { workspaceId: wid } : {}),
+          applySettings: true
+        });
+        if (window.StudyCloudSync?.refreshActive) {
+          await window.StudyCloudSync.refreshActive();
+        } else if (window.StudyCloudSync?.pullFromCloud) {
+          await window.StudyCloudSync.pullFromCloud(true);
+        }
         closeModal();
         const s = res?.summary || {};
-        toast(`Imported ${s.sessionsImported || 0} sessions, ${s.chaptersImported || 0} chapters, ${s.milestonesImported || 0} milestones`);
+        toast(`Imported ${s.sessionsImported || 0} sessions, ${s.chaptersImported || 0} chapters, ${s.testReportsImported || 0} tests, ${s.milestonesImported || 0} milestones`);
       } catch (err) {
+        el.disabled = false;
+        el.textContent = origText;
         toast(err?.message || 'Import failed. Sign in first.', true);
       }
     }

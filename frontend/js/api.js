@@ -100,6 +100,8 @@ window.StudyAPI = (function () {
     // Migration & AI Study Coach (FreeLLMAPI)
     previewMigration: (wid, backup) => request(`/workspaces/${wid}/migration/preview`, { method: 'POST', body: { backup } }),
     importMigration: (wid, backup, applySettings = false) => request(`/workspaces/${wid}/migration/import`, { method: 'POST', body: { backup, applySettings } }),
+    previewBackup: (body) => request('/backup/preview', { method: 'POST', body }),
+    importBackup: (body) => request('/backup/import', { method: 'POST', body }),
     exportWorkspace: (wid) => request(`/workspaces/${wid}/export`),
     aiStatus: (wid) => request(`/workspaces/${wid}/ai/status`),
     askAiCoach: (wid, prompt, model) => request(`/workspaces/${wid}/ai/coach`, { method: 'POST', body: { prompt, model } }),
