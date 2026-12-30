@@ -145,6 +145,7 @@ window.StudyAPI = (function () {
 
     // v4 Direct & Group Messaging + Stickers
     conversations: () => request('/conversations'),
+    unreadSummary: () => request('/conversations/unread-summary'),
     directConversation: (userId) => request('/conversations/direct', { method: 'POST', body: { userId } }),
     createGroupConversation: (body) => request('/conversations/group', { method: 'POST', body }),
     conversationMessages: (conversationId, opts = {}) => {

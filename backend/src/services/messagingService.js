@@ -391,6 +391,35 @@ async function pinMessage(prisma, { messageId, userId, pinned }) {
   return prisma.message.update({ where: { id: messageId }, data: { pinned: Boolean(pinned) } });
 }
 
+async function getUnreadSummaryForUser(prisma, userId) {
+  const memberships = await prisma.conversationMember.findMany({
+    where: { userId },
+    select: { conversationId: true, lastReadAt: true }
+  });
+  const byConversation = {};
+  let totalUnreadMessages = 0;
+  let unreadConversationsCount = 0;
+
+  await Promise.all(memberships.map(async (m) => {
+    const where = {
+      conversationId: m.conversationId,
+      deletedAt: null,
+      senderId: { not: userId }
+    };
+    if (m.lastReadAt) {
+      where.createdAt = { gt: m.lastReadAt };
+    }
+    const count = await prisma.message.count({ where }).catch(() => 0);
+    if (count > 0) {
+      byConversation[m.conversationId] = count;
+      totalUnreadMessages += count;
+      unreadConversationsCount += 1;
+    }
+  }));
+
+  return { totalUnreadMessages, unreadConversationsCount, byConversation };
+}
+
 module.exports = {
   getOrCreateDirectConversation,
   createGroupConversation,
@@ -399,6 +428,7 @@ module.exports = {
   buildReadStates,
   getConversationReadStates,
   emitReadReceipt,
+  getUnreadSummaryForUser,
   listConversationsForUser,
   markConversationRead,
   sendMessage,

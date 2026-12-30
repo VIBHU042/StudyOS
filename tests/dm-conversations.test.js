@@ -2,7 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
-const { listConversationsForUser, markConversationRead, emitReadReceipt } = require('../backend/src/services/messagingService');
+const { listConversationsForUser, markConversationRead, emitReadReceipt, getUnreadSummaryForUser } = require('../backend/src/services/messagingService');
 
 function parsePrismaModelFields(schemaPath) {
   const src = fs.readFileSync(schemaPath, 'utf8');
@@ -229,5 +229,27 @@ describe('DM Conversations Schema Integrity, Enrichment & Read State', () => {
     assert.ok(events.some(e => e.room === 'user:u_b' && e.event === 'dm:seen'));
     // Reader should NOT receive a dm:seen notification for their own read
     assert.ok(!events.some(e => e.room === 'user:u_a'));
+  });
+
+  it('computes global unread summary and clears cleanly after marking conversation read', async () => {
+    const prisma = makeMockDmPrisma();
+    prisma.conversationMember.findMany = async ({ where }) => {
+      const list = await prisma.conversation.findMany({ where: { members: { some: { userId: where.userId } } } });
+      return list.flatMap(c => c.members.filter(m => m.userId === where.userId).map(m => ({
+        conversationId: c.id,
+        lastReadAt: m.lastReadAt
+      })));
+    };
+
+    const before = await getUnreadSummaryForUser(prisma, 'u_a');
+    assert.equal(before.totalUnreadMessages, 2);
+    assert.equal(before.unreadConversationsCount, 1);
+    assert.equal(before.byConversation.c1, 2);
+
+    await markConversationRead(prisma, { conversationId: 'c1', userId: 'u_a' });
+    const after = await getUnreadSummaryForUser(prisma, 'u_a');
+    assert.equal(after.totalUnreadMessages, 0);
+    assert.equal(after.unreadConversationsCount, 0);
+    assert.deepEqual(after.byConversation, {});
   });
 });

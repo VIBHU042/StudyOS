@@ -323,6 +323,9 @@ npm run dev</pre>
           conv.unreadCount = (Number(conv.unreadCount) || 0) + 1;
           S.conversations.sort((a, b) => new Date(b.updatedAt || 0) - new Date(a.updatedAt || 0));
           if (S.view === 'messages') refreshDmSidebarOnly();
+          else recomputeGlobalUnreadFromList();
+        } else if (!conv && msg.senderId !== sess()?.getUser()?.id) {
+          refreshGlobalUnreadSummary();
         }
       }
     });
@@ -339,15 +342,21 @@ npm run dev</pre>
         if (!isOpen && p.lastMessage?.senderId !== sess()?.getUser()?.id) {
           conv.unreadCount = (Number(conv.unreadCount) || 0) + 1;
         }
-        S.conversations.sort((a, b) => new Date(b.updatedAt || 0) - new Date(a.updatedAt || 0));
+        sortConversations();
         if (S.view === 'messages') refreshDmSidebarOnly();
+        else recomputeGlobalUnreadFromList();
       } else if (S.view === 'messages') {
         api.conversations().then(r => {
           S.conversations = r.conversations || [];
           refreshDmSidebarOnly();
         }).catch(() => {});
+      } else {
+        refreshGlobalUnreadSummary();
       }
     });
+
+    rt.on('connect', () => refreshGlobalUnreadSummary());
+    rt.on('reconnect', () => refreshGlobalUnreadSummary());
 
     const onReadReceipt = (p) => applyReadReceipt(p);
     rt.on('conv:read_receipt', onReadReceipt);
@@ -1792,15 +1801,75 @@ npm run dev</pre>
     return other?.profile?.displayName || other?.name || 'Direct Chat';
   }
 
+  const BASE_DOC_TITLE = (typeof document !== 'undefined' && document.title) ? document.title.replace(/^\(\d+\+?\)\s*/, '') : 'StudyOS';
+
+  function formatUnreadNavBadge(total) {
+    const n = Math.max(0, Math.floor(Number(total) || 0));
+    if (n <= 0) return '';
+    return n > 9 ? '9+' : String(n);
+  }
+
+  function applyGlobalUnreadCounts(totalUnread) {
+    const n = Math.max(0, Math.floor(Number(totalUnread) || 0));
+    const label = formatUnreadNavBadge(n);
+
+    const deskBadge = document.getElementById('nav-dm-unread-badge');
+    if (deskBadge) {
+      deskBadge.textContent = label;
+      deskBadge.hidden = n <= 0;
+    }
+    const mobBadge = document.getElementById('mob-dm-unread-badge');
+    if (mobBadge) {
+      mobBadge.textContent = label;
+      mobBadge.hidden = n <= 0;
+    }
+    if (typeof document !== 'undefined') {
+      document.title = n > 0 ? `(${n > 99 ? '99+' : n}) ${BASE_DOC_TITLE}` : BASE_DOC_TITLE;
+    }
+  }
+
+  function recomputeGlobalUnreadFromList() {
+    const total = (S.conversations || []).reduce((sum, c) => sum + Math.max(0, Number(c.unreadCount) || 0), 0);
+    S.totalUnreadMessages = total;
+    applyGlobalUnreadCounts(total);
+  }
+
+  async function refreshGlobalUnreadSummary() {
+    if (!sess()?.isOnline?.() || !sess()?.getUser?.()) {
+      applyGlobalUnreadCounts(0);
+      return;
+    }
+    try {
+      const res = api.unreadSummary
+        ? await api.unreadSummary()
+        : null;
+      if (res && typeof res.totalUnreadMessages === 'number') {
+        S.totalUnreadMessages = Math.max(0, res.totalUnreadMessages);
+        if (res.byConversation && typeof res.byConversation === 'object') {
+          for (const c of (S.conversations || [])) {
+            c.unreadCount = Math.max(0, Number(res.byConversation[c.id]) || 0);
+          }
+          if (S.view === 'messages') refreshDmSidebarOnly();
+        }
+        applyGlobalUnreadCounts(S.totalUnreadMessages);
+      }
+    } catch (_) {}
+  }
+
   function convSubtitle(c) {
     const meId = sess()?.getUser()?.id;
+    const unread = Math.max(0, Number(c.unreadCount) || 0);
+    // Exact Instagram Direct unread preview pattern
+    if (unread >= 4) return '4+ new messages';
+    if (unread === 2 || unread === 3) return `${unread} new messages`;
+
     const lastMsg = c.lastMessage || (Array.isArray(c.messages) && c.messages[0]) || null;
     if (lastMsg?.body) {
-      const prefix = lastMsg.senderId === meId ? 'You: ' : '';
+      const prefix = (unread === 0 && lastMsg.senderId === meId) ? 'You: ' : '';
       return `${prefix}${String(lastMsg.body).replace(/\s+/g, ' ').trim()}`;
     }
     if (lastMsg?.sticker || lastMsg?.stickerId) {
-      return lastMsg.senderId === meId ? 'You sent a sticker' : 'Sent a sticker';
+      return (unread === 0 && lastMsg.senderId === meId) ? 'You sent a sticker' : 'Sent a sticker';
     }
     if (c.type === 'group') {
       const count = (c.members || []).length;
@@ -1822,7 +1891,16 @@ npm run dev</pre>
     return Boolean(other?.isOnline || other?.online || other?.presence?.online);
   }
 
+  function sortConversations() {
+    S.conversations.sort((a, b) => {
+      const aTime = new Date(a.lastMessage?.createdAt || a.updatedAt || 0).getTime();
+      const bTime = new Date(b.lastMessage?.createdAt || b.updatedAt || 0).getTime();
+      return bTime - aTime;
+    });
+  }
+
   function filteredConversations() {
+    sortConversations();
     const q = String(S.dmSearch || '').trim().toLowerCase();
     if (!q) return S.conversations;
     return S.conversations.filter(c => {
@@ -1845,7 +1923,7 @@ npm run dev</pre>
     return list.map(c => {
       const title = convTitle(c);
       const online = convIsOnline(c);
-      const unread = Number(c.unreadCount || 0);
+      const unread = Math.max(0, Number(c.unreadCount) || 0);
       const timeLabel = convLastTime(c);
       const isActive = c.id === S.convId;
       return `
@@ -1861,7 +1939,7 @@ npm run dev</pre>
             </span>
             <span class="dm-conv-bottom">
               <span class="dm-conv-preview">${esc(convSubtitle(c))}</span>
-              ${unread > 0 ? `<span class="dm-unread-badge">${unread > 99 ? '99+' : unread}</span>` : ''}
+              ${unread > 0 ? `<span class="dm-unread-dot" aria-label="${unread} unread"></span>` : ''}
             </span>
           </span>
         </button>`;
@@ -1873,6 +1951,7 @@ npm run dev</pre>
     if (el) el.innerHTML = renderDmConvListHtml();
     const countEl = document.getElementById('dm-conv-count');
     if (countEl) countEl.textContent = String(S.conversations.length);
+    recomputeGlobalUnreadFromList();
   }
 
   function refreshDmHeaderStatusOnly() {
@@ -3271,6 +3350,7 @@ npm run dev</pre>
   window.addEventListener('studyos:auth', () => {
     bindSocketEvents();
     refreshNotifBadge();
+    refreshGlobalUnreadSummary();
     if (S.view) openSocialView(S.view);
     else setTimeout(mountOverviewPulse, 120);
   });
@@ -3295,16 +3375,30 @@ npm run dev</pre>
     if (S.view === 'room') renderRoomParticipants();
   });
 
+  let unreadWakeTimer = null;
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && S.view === 'messages' && S.convId) {
-      maybeMarkActiveConvRead();
+    if (!document.hidden) {
+      if (S.view === 'messages' && S.convId) maybeMarkActiveConvRead();
+      clearTimeout(unreadWakeTimer);
+      unreadWakeTimer = setTimeout(() => {
+        if (!document.hidden) refreshGlobalUnreadSummary();
+      }, 800);
     }
   });
   window.addEventListener('focus', () => {
     if (S.view === 'messages' && S.convId) {
       maybeMarkActiveConvRead();
     }
+    clearTimeout(unreadWakeTimer);
+    unreadWakeTimer = setTimeout(() => refreshGlobalUnreadSummary(), 800);
   });
 
-  window.StudySocialApp = { openView: openSocialView, openRoom, openFriendProfile, openNotifications, mountOverviewPulse };
+  window.StudySocialApp = {
+    openView: openSocialView,
+    openRoom,
+    openFriendProfile,
+    openNotifications,
+    mountOverviewPulse,
+    refreshGlobalUnreadSummary
+  };
 })();

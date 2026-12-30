@@ -207,6 +207,16 @@ router.get('/conversations', requireAuth, asyncHandler(async (req, res) => {
   }
 }));
 
+router.get('/conversations/unread-summary', requireAuth, asyncHandler(async (req, res) => {
+  try {
+    const summary = await msgService.getUnreadSummaryForUser(getPrisma(), req.user.id);
+    res.json(summary);
+  } catch (err) {
+    console.error('[DM] GET /conversations/unread-summary failed:', err?.name, err?.code, err?.message);
+    throw err;
+  }
+}));
+
 router.post('/conversations/direct', requireAuth, asyncHandler(async (req, res) => {
   const conversation = await msgService.getOrCreateDirectConversation(getPrisma(), req.user.id, req.body?.userId);
   res.json({ conversation });
