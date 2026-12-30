@@ -186,10 +186,18 @@ router.post('/sessions', validateBody(sessionSchema), asyncHandler(async (req, r
       source: 'manual'
     });
 
+    let validSubjectId = null;
+    if (req.body.subjectId && tx.subject?.findFirst) {
+      const sub = await tx.subject.findFirst({ where: { id: req.body.subjectId, workspaceId: req.workspace.id } }).catch(() => null);
+      if (sub) validSubjectId = sub.id;
+    }
+
+    let validChapterId = null;
     let chapterName = req.body.chapterName || '';
     if (req.body.chapterId) {
       const ch = await tx.chapter.findFirst({ where: { id: req.body.chapterId, workspaceId: req.workspace.id } });
       if (ch) {
+        validChapterId = ch.id;
         chapterName = ch.name;
         if (req.body.lectureEndSec && req.body.lectureEndSec > ch.lastVideoTimestampSec) {
           await tx.chapter.update({
@@ -204,8 +212,8 @@ router.post('/sessions', validateBody(sessionSchema), asyncHandler(async (req, r
       data: {
         workspaceId: req.workspace.id,
         clientId: req.body.clientId || null,
-        subjectId: req.body.subjectId || null,
-        chapterId: req.body.chapterId || null,
+        subjectId: validSubjectId,
+        chapterId: validChapterId,
         chapterName,
         localDate,
         activity: req.body.activity,

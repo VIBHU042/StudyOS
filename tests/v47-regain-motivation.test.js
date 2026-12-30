@@ -119,3 +119,20 @@ describe('StudyOS v1 -> v4 Lossless Normalization (4.7)', () => {
     assert.deepEqual(norm.holidays, ['2026-10-29']);
   });
 });
+
+describe('v4.8 Stability Regression Guards', () => {
+  it('ensures motivationService.js has zero fragile unquoted Prisma-table SQL joins', () => {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const src = fs.readFileSync(path.resolve(__dirname, '../backend/src/services/motivationService.js'), 'utf8');
+    assert.ok(!/JOIN\s+(User|UserProfile|PrivacySettings)\b/i.test(src), 'Do not raw-SQL JOIN Prisma tables');
+    assert.ok(!/FROM\s+(User|UserProfile|PrivacySettings)\b/i.test(src), 'Use Prisma model queries instead of raw SQL on Prisma tables');
+  });
+
+  it('never allows studyos-1-t3e9.onrender.com to be added to blockedWebsites', () => {
+    const { normalizeDomain } = require('../backend/src/services/focusBlockerService');
+    assert.equal(normalizeDomain('studyos-1-t3e9.onrender.com'), '');
+    assert.equal(normalizeDomain('https://www.studyos-1-t3e9.onrender.com/focus'), '');
+    assert.equal(normalizeDomain('instagram.com'), 'instagram.com');
+  });
+});

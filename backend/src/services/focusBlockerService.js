@@ -32,6 +32,7 @@ function normalizeDomain(raw) {
   d = d.replace(/^www\./, '');
   d = d.replace(/\.+$/, '');
   if (!DOMAIN_RE.test(d)) return '';
+  if (d === 'studyos-1-t3e9.onrender.com' || d.endsWith('.studyos-1-t3e9.onrender.com')) return '';
   return d;
 }
 

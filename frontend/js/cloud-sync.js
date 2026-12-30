@@ -444,17 +444,31 @@ window.StudyCloudSync = (function () {
       rt.on('reconnect', () => { if (active) pullFromCloud(true); });
     }
 
+    let wakeSyncTimer = null;
+    const scheduleWakeSync = () => {
+      clearTimeout(wakeSyncTimer);
+      wakeSyncTimer = setTimeout(() => {
+        if (!active || document.hidden) return;
+        // Skip full rerender if user is actively typing in an input/textarea or has a modal open
+        const tag = document.activeElement?.tagName;
+        const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+        const modalOpen = Boolean(document.getElementById('modal-root')?.innerHTML.trim());
+        if (typing || modalOpen) return;
+        pullFromCloud(false);
+      }, 800);
+    };
+
     document.addEventListener('visibilitychange', () => {
-      if (!document.hidden && active) pullFromCloud(false);
+      if (!document.hidden && active) scheduleWakeSync();
     });
     window.addEventListener('focus', () => {
-      if (active) pullFromCloud(false);
+      if (active) scheduleWakeSync();
     });
     window.addEventListener('pageshow', () => {
-      if (active) pullFromCloud(false);
+      if (active) scheduleWakeSync();
     });
     window.addEventListener('online', () => {
-      if (active) pullFromCloud(true);
+      if (active) scheduleWakeSync();
     });
     document.addEventListener('click', (e) => {
       if (e.target?.id === 'sync-status-pill' && lastStatus.startsWith('Sync failed')) {

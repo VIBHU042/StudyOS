@@ -1346,6 +1346,13 @@ window.StudyViews = (function () {
             </div>
             <button type="button" class="btn btn-sm" data-action="show-quickstart">Show Guide</button>
           </div>
+          <div class="list-item">
+            <div>
+              <div class="item-title">Interactive App Tour</div>
+              <div class="item-meta">Replay the 6-step spotlight walkthrough anytime.</div>
+            </div>
+            <button type="button" class="btn btn-sm" data-action="replay-tutorial">Replay Tutorial</button>
+          </div>
         </div>
       </div>`;
 

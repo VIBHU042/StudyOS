@@ -14,6 +14,7 @@ function normalizeDomain(raw) {
   let d = String(raw || '').trim().toLowerCase();
   d = d.replace(/^[a-z][a-z0-9+.-]*:\/\//i, '');
   d = d.split(/[/?#]/)[0].replace(/:\d+$/, '').replace(/^www\./, '').replace(/\.+$/, '');
+  if (d === 'studyos-1-t3e9.onrender.com' || d.endsWith('.studyos-1-t3e9.onrender.com')) return '';
   return d.includes('.') ? d : '';
 }
 

@@ -24,16 +24,49 @@
     ]}
   ];
 
+  const VALID_VIEWS = new Set(['overview', 'planner', 'subjects', 'focus', 'tests', 'analytics', 'habits', 'history', 'circle', 'settings']);
+  function loadSavedRoute() {
+    try {
+      const hash = String(window.location.hash || '').replace(/^#\/?/, '').trim();
+      if (hash) {
+        const parts = hash.split('/');
+        if (VALID_VIEWS.has(parts[0])) {
+          return { view: parts[0], settingsTab: parts[1] || 'profile' };
+        }
+      }
+      const raw = localStorage.getItem('studyos.lastRoute.v1');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && VALID_VIEWS.has(parsed.view)) {
+          return { view: parsed.view, settingsTab: parsed.settingsTab || 'profile' };
+        }
+      }
+    } catch (_) {}
+    return { view: 'overview', settingsTab: 'profile' };
+  }
+  function saveRoute() {
+    try {
+      localStorage.setItem('studyos.lastRoute.v1', JSON.stringify({ view: state.view, settingsTab: state.settingsTab }));
+      const nextHash = state.view === 'settings' && state.settingsTab && state.settingsTab !== 'profile'
+        ? `#/settings/${state.settingsTab}`
+        : `#/${state.view}`;
+      if (window.location.hash !== nextHash) {
+        window.history.replaceState(null, '', nextHash);
+      }
+    } catch (_) {}
+  }
+
+  const savedRoute = loadSavedRoute();
   const state = {
     index: S.loadIndex(),
     data: null,
-    view: 'overview',
+    view: savedRoute.view,
     theme: S.loadTheme(),
     selectedDate: S.todayYMD(),
     subjectFilter: 'all',
     testTab: 'tests',
     mistakeFilter: 'open',
-    settingsTab: 'profile',
+    settingsTab: savedRoute.settingsTab,
     range: 14,
     historyQuery: '',
     modal: null,
@@ -208,12 +241,8 @@
     const validLast = activeSubs.some(s => s.id === lastSubId) ? lastSubId : '';
     const subId = presetSub || validLast || (activeSubs[0] && activeSubs[0].id) || '';
     openModal(
-      'Log Study Session',
-      `<form id="log-session-form" class="form-grid">
-        <div class="field">
-          <label for="ls-date">Study Date</label>
-          <input id="ls-date" name="date" type="date" class="input" value="${V.esc(d)}" required>
-        </div>
+      'Log Study',
+      `<form id="log-session-form" class="stack" style="gap:14px">
         <div class="field">
           <label for="ls-sub">Subject</label>
           <select id="ls-sub" name="subjectId" class="select" required>
@@ -221,37 +250,46 @@
           </select>
         </div>
         <div class="field">
-          <label for="ls-act">Study Type</label>
-          <select id="ls-act" name="activity" class="select">
-            ${['Lecture', 'Practice', 'Revision', 'Mock Review', 'Reading', 'Drawing'].map(a => `<option>${a}</option>`).join('')}
-          </select>
-        </div>
-        <div class="field">
           <label for="ls-min">Duration (mins)</label>
           <input id="ls-min" name="minutes" type="number" min="1" max="720" class="input mono" value="50" required>
           <div class="ux-preset-row">
-            ${[25, 50, 90, 120].map(m => `<button type="button" class="ux-preset-btn" data-action="preset-log-min" data-min="${m}">${m}m</button>`).join('')}
+            ${[25, 45, 60, 90, 120].map(m => `<button type="button" class="ux-preset-btn" data-action="preset-log-min" data-min="${m}">${m}m</button>`).join('')}
           </div>
         </div>
-        <div class="field full">
-          <label for="ls-ch">Chapter / Topic (optional)</label>
-          <input id="ls-ch" name="chapter" class="input" placeholder="e.g. Definite Integration, Electrostatics">
-        </div>
         <div class="field">
-          <label for="ls-q">Questions Solved</label>
-          <input id="ls-q" name="questions" type="number" min="0" class="input mono" value="0">
+          <label for="ls-notes">Short Note (optional)</label>
+          <input id="ls-notes" name="notes" class="input" placeholder="e.g. Revised formulas or solved PYQs">
         </div>
-        <div class="field">
-          <label for="ls-c">Correct Answers</label>
-          <input id="ls-c" name="correct" type="number" min="0" class="input mono" value="0">
-        </div>
-        <div class="field full">
-          <label for="ls-notes">Quick Notes (optional)</label>
-          <textarea id="ls-notes" name="notes" class="textarea" placeholder="Key takeaways or weak areas"></textarea>
-        </div>
+        <details class="ux-modal-details">
+          <summary>+ Add chapter, questions &amp; details (optional)</summary>
+          <div class="form-grid" style="margin-top:12px">
+            <div class="field">
+              <label for="ls-date">Study Date</label>
+              <input id="ls-date" name="date" type="date" class="input" value="${V.esc(d)}" required>
+            </div>
+            <div class="field">
+              <label for="ls-act">Study Type</label>
+              <select id="ls-act" name="activity" class="select">
+                ${['Lecture', 'Practice', 'Revision', 'Mock Review', 'Reading', 'Drawing'].map(a => `<option>${a}</option>`).join('')}
+              </select>
+            </div>
+            <div class="field full">
+              <label for="ls-ch">Chapter / Topic</label>
+              <input id="ls-ch" name="chapter" class="input" placeholder="e.g. Definite Integration, Electrostatics">
+            </div>
+            <div class="field">
+              <label for="ls-q">Questions Solved</label>
+              <input id="ls-q" name="questions" type="number" min="0" class="input mono" value="0">
+            </div>
+            <div class="field">
+              <label for="ls-c">Correct Answers</label>
+              <input id="ls-c" name="correct" type="number" min="0" class="input mono" value="0">
+            </div>
+          </div>
+        </details>
       </form>`,
       `<button class="btn" data-action="close-modal">Cancel</button>
-       <button class="btn btn-primary" type="submit" form="log-session-form">Save Session</button>`
+       <button class="btn btn-primary" type="submit" form="log-session-form">Save Study</button>`
     );
     document.getElementById('log-session-form').addEventListener('submit', e => {
       e.preventDefault();
@@ -1094,16 +1132,23 @@
     }
     if (act === 'set-settings-tab') {
       state.settingsTab = target.dataset.tab || 'profile';
+      saveRoute();
       renderMain();
       return;
     }
     if (act === 'open-settings-tab') {
       state.settingsTab = target.dataset.tab || 'profile';
       state.view = 'settings';
+      saveRoute();
       document.body.classList.remove('nav-open');
       if (state.view !== 'focus') document.body.classList.remove('focus-fullscreen');
       render();
       window.scrollTo({ top: 0, behavior: 'instant' });
+      return;
+    }
+    if (act === 'replay-tutorial') {
+      closeProfileMenu();
+      window.StudyTutorial?.start?.(true);
       return;
     }
     if (act === 'hide-quickstart') {
@@ -1133,6 +1178,7 @@
 
     if (act === 'go') {
       state.view = target.dataset.view;
+      saveRoute();
       document.body.classList.remove('nav-open');
       closeProfileMenu();
       if (state.view !== 'focus') document.body.classList.remove('focus-fullscreen');

@@ -133,19 +133,25 @@
     syncActiveTab('overview');
   }
 
+  function showUpdatePill() {
+    if (document.getElementById('studyos-update-pill')) return;
+    const pill = document.createElement('button');
+    pill.id = 'studyos-update-pill';
+    pill.type = 'button';
+    pill.className = 'studyos-update-pill';
+    pill.textContent = 'Update ready · Tap to reload';
+    pill.addEventListener('click', () => window.location.reload());
+    document.body.appendChild(pill);
+  }
+
   function registerServiceWorker() {
     if (!('serviceWorker' in navigator)) return;
     const isSecure = location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1';
     if (!isSecure) return;
 
-    // One-shot OTA reload when a new Service Worker takes control (never loops)
-    const RELOAD_KEY = 'studyos_sw_ota_reloaded_46';
+    // NEVER yank the user off their screen on lock/unlock or SW activation — show a subtle pill instead
     navigator.serviceWorker.addEventListener('controllerchange', () => {
-      try {
-        if (sessionStorage.getItem(RELOAD_KEY)) return;
-        sessionStorage.setItem(RELOAD_KEY, '1');
-      } catch (_) {}
-      window.location.reload();
+      showUpdatePill();
     });
 
     let activeReg = null;
@@ -159,13 +165,18 @@
       navigator.serviceWorker.register('/sw.js', { scope: '/' })
         .then((reg) => {
           activeReg = reg;
+          if (reg.waiting) showUpdatePill();
           checkUpdate();
         })
         .catch(() => {});
     });
 
+    let wakeTimer = null;
     document.addEventListener('visibilitychange', () => {
-      if (!document.hidden) checkUpdate();
+      clearTimeout(wakeTimer);
+      if (!document.hidden) {
+        wakeTimer = setTimeout(checkUpdate, 1200);
+      }
     });
   }
 

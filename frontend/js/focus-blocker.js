@@ -55,6 +55,7 @@
     let d = String(raw || '').trim().toLowerCase();
     if (!d) return '';
     d = d.replace(/^[a-z][a-z0-9+.-]*:\/\//i, '').split(/[/?#]/)[0].replace(/:\d+$/, '').replace(/^www\./, '').replace(/\.+$/, '');
+    if (d === 'studyos-1-t3e9.onrender.com' || d.endsWith('.studyos-1-t3e9.onrender.com')) return '';
     return /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(d) ? d : '';
   }
 

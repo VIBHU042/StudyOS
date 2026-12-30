@@ -124,14 +124,26 @@ async function listPosts(prisma, userId, { filter = 'latest', tag = '', limit = 
     : 'ORDER BY created_at DESC';
 
   params.push(take + 1, skip);
-  const rows = await prisma.$queryRawUnsafe(
-    `SELECT * FROM studyos_motivation_posts ${whereSql} ${orderSql} LIMIT $${params.length - 1} OFFSET $${params.length}`,
-    ...params
-  );
+  let rows;
+  try {
+    rows = await prisma.$queryRawUnsafe(
+      `SELECT * FROM studyos_motivation_posts ${whereSql} ${orderSql} LIMIT $${params.length - 1}::int OFFSET $${params.length}::int`,
+      ...params
+    );
+  } catch (err) {
+    if (err?.code === '42P01' || /does not exist/i.test(err?.message || '')) {
+      tablesEnsured = false;
+      await ensureMotivationTables(prisma);
+      rows = [];
+    } else {
+      throw err;
+    }
+  }
 
   const hasMore = rows.length > take;
   const page = hasMore ? rows.slice(0, take) : rows;
   const ids = page.map(r => r.id);
+  const authorIds = [...new Set(page.map(r => r.author_id).filter(Boolean))];
   const likedSet = new Set();
   if (ids.length && userId) {
     const placeholders = ids.map((_, idx) => `$${idx + 2}`).join(',');
@@ -139,12 +151,38 @@ async function listPosts(prisma, userId, { filter = 'latest', tag = '', limit = 
       `SELECT post_id FROM studyos_motivation_likes WHERE user_id = $1 AND post_id IN (${placeholders})`,
       userId,
       ...ids
-    );
+    ).catch(() => []);
     for (const l of likes) likedSet.add(l.post_id);
   }
 
+  // Enrich latest author display info cleanly via Prisma (never raw SQL join on Prisma tables)
+  const authorMap = new Map();
+  if (authorIds.length && prisma.user?.findMany) {
+    const users = await prisma.user.findMany({
+      where: { id: { in: authorIds } },
+      select: {
+        id: true,
+        name: true,
+        username: true,
+        studyOsId: true,
+        profile: { select: { displayName: true, avatarUrl: true } }
+      }
+    }).catch(() => []);
+    for (const u of users) authorMap.set(u.id, u);
+  }
+
   return {
-    posts: page.map(r => mapRow(r, likedSet)),
+    posts: page.map(r => {
+      const mapped = mapRow(r, likedSet);
+      const u = authorMap.get(r.author_id);
+      if (u) {
+        mapped.author.displayName = u.profile?.displayName || u.name || mapped.author.displayName;
+        mapped.author.username = u.username || mapped.author.username;
+        mapped.author.studyOsId = u.studyOsId || mapped.author.studyOsId;
+        mapped.author.avatarUrl = u.profile?.avatarUrl || mapped.author.avatarUrl;
+      }
+      return mapped;
+    }),
     hasMore,
     tags: VALID_TAGS
   };
@@ -158,8 +196,8 @@ async function createPost(prisma, user, { content, tag } = {}) {
   const username = user.username || null;
   const studyOsId = user.studyOsId || null;
   const avatarUrl = user.profile?.avatarUrl || '';
-  const level = Math.max(1, Number(user.level) || 1);
-  const streak = Math.max(0, Number(user.streak) || 0);
+  const level = Math.max(1, Math.round(Number(user.level) || 1));
+  const streak = Math.max(0, Math.round(Number(user.streak) || 0));
   const createdAt = new Date();
 
   const row = {
@@ -186,8 +224,8 @@ async function createPost(prisma, user, { content, tag } = {}) {
   await prisma.$executeRawUnsafe(
     `INSERT INTO studyos_motivation_posts
       (id, author_id, author_name, author_username, author_studyos_id, author_avatar_url, author_level, author_streak, content, tag, like_count, created_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,0,$11)`,
-    id, user.id, displayName, username, studyOsId, avatarUrl, level, streak, cleanContent, cleanTag, createdAt
+     VALUES ($1::text,$2::text,$3::text,$4::text,$5::text,$6::text,$7::int,$8::int,$9::text,$10::text,0,NOW())`,
+    id, user.id, displayName, username, studyOsId, avatarUrl, level, streak, cleanContent, cleanTag
   );
   return mapRow(row, new Set());
 }
