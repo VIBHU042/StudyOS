@@ -41,7 +41,7 @@ body.focus-fullscreen .mobile-bottom-nav {
   .participant-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  /* Native list-to-thread Conversations UX on Tablet & Mobile */
+  /* Native list-to-thread Instagram Direct UX on Tablet & Mobile */
   body.dm-thread-open .mobile-bottom-nav {
     display: none !important;
   }
@@ -58,7 +58,7 @@ body.focus-fullscreen .mobile-bottom-nav {
   .dm-sidebar {
     border-right: none;
   }
-  .dm-thread-pane {
+  .dm-shell > .ig-chat {
     display: none;
   }
   .dm-shell.thread-open {
@@ -69,7 +69,7 @@ body.focus-fullscreen .mobile-bottom-nav {
   .dm-shell.thread-open .dm-sidebar {
     display: none;
   }
-  .dm-shell.thread-open .dm-thread-pane {
+  .dm-shell.thread-open > .ig-chat {
     display: flex;
     height: calc(100dvh - 56px - env(safe-area-inset-top));
   }
@@ -81,49 +81,46 @@ body.focus-fullscreen .mobile-bottom-nav {
     top: auto;
     max-height: 78dvh;
     border-left: none;
-    border-top: 1px solid var(--border);
+    border-top: 1px solid var(--ig-border);
     border-radius: 20px 20px 0 0;
     z-index: 40;
-    box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.28);
+    box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.32);
     padding-bottom: env(safe-area-inset-bottom);
   }
-  .dm-back-btn {
+  .ig-back-btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
     min-width: 44px;
     min-height: 44px;
   }
-  .dm-thread-header {
-    position: sticky;
-    top: 0;
-    z-index: 6;
+  .ig-msg-col {
+    max-width: 76%;
   }
-  .dm-msg-col {
-    max-width: 82%;
-  }
-  .dm-msg-bubble {
+  .ig-bubble {
     font-size: 15px;
-    padding: 10px 14px;
+    padding: 9px 14px;
   }
-  .dm-composer-zone {
+  .ig-composer-zone {
     padding: 8px 10px calc(10px + env(safe-area-inset-bottom));
-    background: var(--bg, var(--surface));
   }
-  .dm-composer-input {
+  .ig-composer-input {
     font-size: 16px;
   }
-  .dm-icon-pill,
-  .dm-send-pill {
-    width: 44px;
-    height: 44px;
+  .ig-composer-icon {
+    width: 40px;
+    height: 40px;
   }
+  .ig-search-input,
   .dm-search-input {
     font-size: 16px;
-    height: 42px;
+    height: 40px;
   }
-  .dm-msg-actions {
+  .ig-action-rail {
     display: none;
+  }
+  .ig-room-chat {
+    height: min(62dvh, 520px);
   }
 }
 
@@ -230,26 +227,9 @@ body.focus-fullscreen .mobile-bottom-nav {
     -webkit-overflow-scrolling: touch;
   }
 
-  /* Chat box sized for mobile dynamic viewport + soft keyboard */
-  .chat-box {
-    height: min(62dvh, 460px);
-  }
-
-  .chat-input-bar {
-    gap: 6px;
-    padding: 8px;
-  }
-
-  .dm-chat-feed {
-    padding: 12px 10px 8px;
-  }
-
-  .dm-thread-header {
-    padding: 8px 10px;
-  }
-
-  .chat-bubble {
-    max-width: 88%;
+  /* Instagram chat feed mobile padding */
+  .ig-feed {
+    padding: 12px 12px 8px;
   }
 
   /* Bottom-sheet keyboard-safe modals */

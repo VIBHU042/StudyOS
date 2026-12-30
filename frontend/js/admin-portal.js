@@ -261,13 +261,28 @@
                   <button class="btn btn-sm" id="adm-view-consent">View Consented Data</button>
                 </div>
                 <div id="adm-consent-out" style="font-size:12.5px"></div>
-                <div class="stack" style="gap:6px">
-                  ${(t.messages || []).map(m => `<div style="padding:8px 10px;border-radius:8px;background:${m.isInternalNote ? 'var(--warn-soft, rgba(180,83,9,0.12))' : 'var(--surface-subtle)'};font-size:13px"><strong>${m.isInternalNote ? 'INTERNAL NOTE' : esc(m.senderName)} (${esc(m.senderType)}):</strong> ${esc(m.body)}</div>`).join('')}
+                <div class="ig-mini-thread">
+                  ${(t.messages || []).map(m => {
+                    if (m.isInternalNote) {
+                      return `<div class="ig-internal-note"><strong>Internal Note:</strong> ${esc(m.body)}</div>`;
+                    }
+                    const mine = m.senderType === 'admin';
+                    return `
+                      <div class="ig-msg-row ${mine ? 'mine' : 'theirs'} group-start group-end">
+                        ${!mine ? `<span class="ig-msg-avatar">${esc((m.senderName || 'U').slice(0, 1).toUpperCase())}</span>` : ''}
+                        <div class="ig-msg-col">
+                          ${!mine ? `<div class="ig-msg-sender">${esc(m.senderName || 'User')}</div>` : ''}
+                          <div class="ig-bubble"><div class="ig-bubble-text">${esc(m.body)}</div></div>
+                        </div>
+                      </div>`;
+                  }).join('')}
                 </div>
                 <form id="adm-reply-form" class="stack" style="gap:8px">
-                  <textarea class="textarea" name="body" placeholder="Write reply or internal note…" required></textarea>
-                  <label style="display:flex;align-items:center;gap:6px;font-size:12.5px"><input type="checkbox" name="isInternalNote"> Private internal note (hidden from user)</label>
-                  <button type="submit" class="btn btn-primary btn-sm" style="align-self:flex-end">Send</button>
+                  <div class="ig-composer-pill">
+                    <input class="ig-composer-input" name="body" placeholder="Message user or write internal note…" autocomplete="off" required>
+                    <button type="submit" class="ig-send-btn">Send</button>
+                  </div>
+                  <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--ig-muted)"><input type="checkbox" name="isInternalNote"> Private internal note (hidden from user)</label>
                 </form>
               </div>
             </div>`;

@@ -491,42 +491,222 @@ npm run dev</pre>
       </div>`;
   }
 
-  function renderMessageBubble(m, opts = {}) {
-    const meId = sess()?.getUser()?.id;
-    const mine = m.senderId === meId;
-    const canMod = opts.canMod || false;
-    const rxMap = {};
-    for (const r of (m.reactions || [])) {
-      rxMap[r.emoji] = rxMap[r.emoji] || { count: 0, mine: false };
-      rxMap[r.emoji].count++;
-      if (r.userId === meId) rxMap[r.emoji].mine = true;
-    }
-    const rxHtml = Object.entries(rxMap).map(([em, info]) =>
-      `<button type="button" class="badge" style="cursor:pointer;border:1px solid ${info.mine ? 'var(--accent-border)' : 'var(--border)'};background:${info.mine ? 'var(--accent-soft)' : 'var(--surface)'}" data-social="react-msg" data-id="${esc(m.id)}" data-emoji="${esc(em)}">${esc(em)} ${info.count}</button>`
-    ).join('');
+  const IG_QUICK_REACTIONS = ['❤️', '🔥', '😂', '😮', '😢', '👍'];
 
-    return `
-      <div class="chat-msg ${mine ? 'mine' : ''}" data-msg-id="${esc(m.id)}">
-        <span class="avatar" style="width:28px;height:28px;font-size:11px;flex-shrink:0">${esc(initials(m.sender?.name || '?'))}</span>
-        <div class="chat-bubble">
-          <div class="between" style="gap:8px;font-size:11px;color:var(--text-muted);margin-bottom:2px">
-            <strong>${esc(m.sender?.profile?.displayName || m.sender?.name || 'Member')}</strong>
-            <span>${m.pinned ? '📌 ' : ''}${esc(fmtTime(m.createdAt))}${m.editedAt ? ' · edited' : ''}</span>
-          </div>
-          ${m.replyToId ? `<div style="font-size:11px;color:var(--text-muted);border-left:2px solid var(--accent);padding-left:6px;margin-bottom:4px">Replying to message</div>` : ''}
-          ${m.sticker ? `<div class="sticker-msg" title="${esc(m.sticker.label)}">${safeSvg(m.sticker.svgContent)}</div>` : ''}
-          ${m.body ? `<div class="chat-msg-text" style="white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word">${esc(m.body)}</div>` : ''}
-          <div class="row-wrap" style="gap:4px;margin-top:6px;align-items:center">
+  function igIcon(name) {
+    const map = {
+      search: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>',
+      info: '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>',
+      back: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>',
+      smile: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><path d="M9 9h.01M15 9h.01"/></svg>',
+      smileSm: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><path d="M9 9h.01M15 9h.01"/></svg>',
+      reply: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 17 4 12 9 7"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/></svg>',
+      more: '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>',
+      pin: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6a1 1 0 0 1 1-1 1 1 0 0 0 0-2H8a1 1 0 0 0 0 2 1 1 0 0 1 1 1z"/></svg>',
+      plus: '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+      down: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>',
+      close: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>'
+    };
+    return map[name] || '';
+  }
+
+  function igDividerLabel(ts) {
+    const d = new Date(ts);
+    if (Number.isNaN(d.getTime())) return '';
+    const now = new Date();
+    const time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    if (d.toDateString() === now.toDateString()) return `Today ${time}`;
+    const yest = new Date(now);
+    yest.setDate(now.getDate() - 1);
+    if (d.toDateString() === yest.toDateString()) return `Yesterday ${time}`;
+    const datePart = d.toLocaleDateString([], { day: 'numeric', month: 'short', ...(d.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}) });
+    return `${datePart} · ${time}`;
+  }
+
+  function closeIgPopovers() {
+    document.querySelectorAll('.ig-rx-bar, .ig-more-menu').forEach(el => el.remove());
+    document.querySelectorAll('.ig-msg-row.actions-open').forEach(el => el.classList.remove('actions-open'));
+  }
+
+  function openIgReactionBar(anchorEl, msgId) {
+    closeIgPopovers();
+    const bar = document.createElement('div');
+    bar.className = 'ig-rx-bar';
+    bar.innerHTML = IG_QUICK_REACTIONS.map(em =>
+      `<button type="button" class="ig-rx-emoji" data-social="react-msg" data-id="${esc(msgId)}" data-emoji="${esc(em)}" aria-label="React ${esc(em)}">${em}</button>`
+    ).join('');
+    document.body.appendChild(bar);
+    const rect = anchorEl.getBoundingClientRect();
+    const bw = bar.offsetWidth || 228;
+    const bh = bar.offsetHeight || 44;
+    const left = Math.max(10, Math.min(window.innerWidth - bw - 10, rect.left + rect.width / 2 - bw / 2));
+    const top = rect.top > bh + 16 ? rect.top - bh - 8 : Math.min(window.innerHeight - bh - 10, rect.bottom + 8);
+    bar.style.left = `${left}px`;
+    bar.style.top = `${top}px`;
+    anchorEl.closest('.ig-msg-row')?.classList.add('actions-open');
+  }
+
+  function openIgMoreMenu(anchorEl, opts) {
+    closeIgPopovers();
+    const menu = document.createElement('div');
+    menu.className = 'ig-more-menu';
+    const items = [];
+    if (opts.body) {
+      items.push(`<button type="button" class="ig-more-item" data-social="dm-copy" data-text="${esc(opts.body)}"><span>Copy</span></button>`);
+    }
+    if (opts.isRoom && opts.canMod) {
+      items.push(`<button type="button" class="ig-more-item" data-social="pin-msg" data-id="${esc(opts.id)}" data-pinned="${opts.pinned ? '0' : '1'}"><span>${opts.pinned ? 'Unpin' : 'Pin message'}</span></button>`);
+    }
+    if (opts.canDelete) {
+      items.push(`<button type="button" class="ig-more-item danger" data-social="del-msg" data-id="${esc(opts.id)}"><span>Delete</span></button>`);
+    }
+    if (!items.length) return;
+    menu.innerHTML = items.join('');
+    document.body.appendChild(menu);
+    const rect = anchorEl.getBoundingClientRect();
+    const mw = menu.offsetWidth || 155;
+    const mh = menu.offsetHeight || 110;
+    const left = Math.max(10, Math.min(window.innerWidth - mw - 10, rect.left + rect.width / 2 - mw / 2));
+    const top = rect.top > mh + 16 ? rect.top - mh - 8 : Math.min(window.innerHeight - mh - 10, rect.bottom + 8);
+    menu.style.left = `${left}px`;
+    menu.style.top = `${top}px`;
+    anchorEl.closest('.ig-msg-row')?.classList.add('actions-open');
+  }
+
+  function renderIgMessageList(messages, opts = {}) {
+    const meId = sess()?.getUser()?.id;
+    const showSenderNames = Boolean(opts.showSenderNames);
+    const isRoom = Boolean(opts.isRoom);
+    const canMod = Boolean(opts.canMod);
+    const byId = new Map(messages.map(m => [m.id, m]));
+    const GROUP_GAP_MS = 3 * 60 * 1000;
+    const DIVIDER_GAP_MS = 15 * 60 * 1000;
+
+    // Find last outgoing message for subtle Instagram "Sent" / "Seen" indicator
+    let lastOutgoingIdx = -1;
+    for (let i = messages.length - 1; i >= 0; i--) {
+      if (messages[i].senderId === meId) { lastOutgoingIdx = i; break; }
+    }
+
+    const parts = [];
+    for (let i = 0; i < messages.length; i++) {
+      const m = messages[i];
+      const prev = i > 0 ? messages[i - 1] : null;
+      const next = i < messages.length - 1 ? messages[i + 1] : null;
+      const curTs = new Date(m.createdAt).getTime();
+      const prevTs = prev ? new Date(prev.createdAt).getTime() : 0;
+      const nextTs = next ? new Date(next.createdAt).getTime() : 0;
+      const curDay = new Date(m.createdAt).toDateString();
+      const prevDay = prev ? new Date(prev.createdAt).toDateString() : null;
+      const nextDay = next ? new Date(next.createdAt).toDateString() : null;
+
+      const showDivider = !prev || curDay !== prevDay || Math.abs(curTs - prevTs) >= DIVIDER_GAP_MS;
+      const samePrev = Boolean(prev && !showDivider && prev.senderId === m.senderId && Math.abs(curTs - prevTs) <= GROUP_GAP_MS);
+      const sameNext = Boolean(next && nextDay === curDay && next.senderId === m.senderId && Math.abs(nextTs - curTs) <= GROUP_GAP_MS);
+
+      const mine = m.senderId === meId;
+      const senderName = m.sender?.profile?.displayName || m.sender?.name || 'Member';
+      const replySource = m.replyToId ? byId.get(m.replyToId) : null;
+      const isStickerOnly = Boolean(m.sticker && !m.body);
+      const exactTime = fmtTime(m.createdAt);
+      const canDelete = !m._pending && (mine || (isRoom && canMod));
+
+      // Compact overlapping reaction pill
+      const rxMap = {};
+      for (const r of (m.reactions || [])) {
+        rxMap[r.emoji] = rxMap[r.emoji] || 0;
+        rxMap[r.emoji]++;
+      }
+      const rxEntries = Object.entries(rxMap);
+      const rxTotal = rxEntries.reduce((s, [, c]) => s + c, 0);
+      const rxHtml = rxEntries.length
+        ? `<button type="button" class="ig-reactions-pill" data-social="ig-open-rx" data-id="${esc(m.id)}" title="${esc(rxEntries.map(([e, c]) => `${e} ${c}`).join(' · '))}">${rxEntries.slice(0, 3).map(([e]) => e).join('')}${rxTotal > 1 ? `<small>${rxTotal}</small>` : ''}</button>`
+        : '';
+
+      const groupCls = `${!samePrev ? 'group-start' : 'group-cont'} ${!sameNext ? 'group-end' : 'group-mid'}`;
+      const replyAct = isRoom ? 'reply-msg' : 'dm-reply';
+
+      parts.push(`
+        ${showDivider ? `<div class="ig-date-divider"><span>${esc(igDividerLabel(m.createdAt))}</span></div>` : ''}
+        <div class="ig-msg-row ${mine ? 'mine' : 'theirs'} ${groupCls} ${m._pending ? 'pending' : ''} ${rxHtml ? 'has-rx' : ''}" data-msg-id="${esc(m.id)}">
+          ${!mine ? (!sameNext
+            ? `<span class="ig-msg-avatar" title="${esc(senderName)}">${esc(initials(senderName))}</span>`
+            : `<span class="ig-msg-avatar-spacer" aria-hidden="true"></span>`) : ''}
+          <div class="ig-msg-col">
+            ${!mine && showSenderNames && !samePrev ? `<div class="ig-msg-sender">${esc(senderName)}</div>` : ''}
+            ${m.pinned ? `<div class="ig-pin-dot">Pinned</div>` : ''}
+            ${replySource ? `
+              <div class="ig-reply-ref">
+                <span class="ig-reply-label">${mine ? 'You replied to' : `${esc(senderName)} replied to`} ${esc(replySource.sender?.profile?.displayName || replySource.sender?.name || 'message')}</span>
+                <span class="ig-reply-snippet">${esc(String(replySource.body || (replySource.sticker ? 'Sticker' : '')).slice(0, 90))}</span>
+              </div>` : ''}
+            <div class="ig-bubble-wrap">
+              ${isStickerOnly
+                ? `<div class="ig-sticker-float" data-ig-dblreact="${esc(m.id)}" title="${esc(m.sticker.label || '')} · ${esc(exactTime)}">${safeSvg(m.sticker.svgContent)}</div>`
+                : `<div class="ig-bubble" data-ig-dblreact="${esc(m.id)}" title="${esc(exactTime)}${m.editedAt ? ' · edited' : ''}">
+                    ${m.sticker ? `<div class="ig-sticker-float">${safeSvg(m.sticker.svgContent)}</div>` : ''}
+                    ${m.body ? `<div class="ig-bubble-text">${esc(m.body)}</div>` : ''}
+                  </div>`}
+              ${!m._pending ? `
+                <div class="ig-action-rail" role="toolbar" aria-label="Message actions">
+                  <button type="button" class="ig-rail-btn" data-social="ig-open-rx" data-id="${esc(m.id)}" aria-label="React" title="React">${igIcon('smileSm')}</button>
+                  <button type="button" class="ig-rail-btn" data-social="${replyAct}" data-id="${esc(m.id)}" data-sender="${esc(senderName)}" aria-label="Reply" title="Reply">${igIcon('reply')}</button>
+                  <button type="button" class="ig-rail-btn" data-social="ig-open-more" data-id="${esc(m.id)}" data-body="${esc(m.body || '')}" data-is-room="${isRoom ? '1' : '0'}" data-can-mod="${canMod ? '1' : '0'}" data-can-del="${canDelete ? '1' : '0'}" data-pinned="${m.pinned ? '1' : '0'}" aria-label="More" title="More">${igIcon('more')}</button>
+                </div>` : ''}
+            </div>
             ${rxHtml}
-            <button type="button" class="btn btn-ghost btn-sm" style="padding:1px 5px;font-size:11px" data-social="react-msg" data-id="${esc(m.id)}" data-emoji="🔥" title="React 🔥">🔥</button>
-            <button type="button" class="btn btn-ghost btn-sm" style="padding:1px 5px;font-size:11px" data-social="react-msg" data-id="${esc(m.id)}" data-emoji="👍" title="React 👍">👍</button>
-            <button type="button" class="btn btn-ghost btn-sm" style="padding:1px 5px;font-size:11px" data-social="reply-msg" data-id="${esc(m.id)}" data-sender="${esc(m.sender?.name || '')}">Reply</button>
-            ${opts.isRoom && canMod ? `<button type="button" class="btn btn-ghost btn-sm" style="padding:1px 5px;font-size:11px" data-social="pin-msg" data-id="${esc(m.id)}" data-pinned="${m.pinned ? '0' : '1'}">${m.pinned ? 'Unpin' : 'Pin'}</button>` : ''}
-            ${mine && m.body ? `<button type="button" class="btn btn-ghost btn-sm" style="padding:1px 5px;font-size:11px" data-social="edit-msg" data-id="${esc(m.id)}">Edit</button>` : ''}
-            ${(mine || (opts.isRoom && canMod)) ? `<button type="button" class="btn btn-ghost btn-sm" style="padding:1px 5px;font-size:11px;color:var(--bad)" data-social="del-msg" data-id="${esc(m.id)}">Del</button>` : ''}
+            ${i === lastOutgoingIdx ? `<div class="ig-seen-state">${m._pending ? 'Sending…' : (opts.seenLabel || 'Sent')}</div>` : ''}
           </div>
-        </div>
-      </div>`;
+        </div>`);
+    }
+    return parts.join('');
+  }
+
+  function bindIgDoubleTap(containerEl) {
+    if (!containerEl || containerEl._igDblBound) return;
+    containerEl._igDblBound = true;
+    let lastTap = { id: null, time: 0 };
+    containerEl.addEventListener('click', (e) => {
+      const bubble = e.target.closest('[data-ig-dblreact]');
+      if (!bubble) return;
+      const id = bubble.dataset.igDblreact;
+      const now = Date.now();
+      if (lastTap.id === id && now - lastTap.time < 320) {
+        lastTap = { id: null, time: 0 };
+        const pop = document.createElement('span');
+        pop.className = 'ig-doubletap-pop';
+        pop.textContent = '❤️';
+        bubble.appendChild(pop);
+        setTimeout(() => pop.remove(), 540);
+        api.toggleReaction(id, '❤️').then(async () => {
+          if (S.view === 'room' && S.roomId) {
+            const mr = await api.roomMessages(S.roomId);
+            S.roomMessages = mr.messages || [];
+            renderRoomChatFeed();
+          } else if (S.view === 'messages' && S.convId) {
+            const mr = await api.conversationMessages(S.convId, { limit: 60 });
+            S.convMessages = mr.messages || [];
+            renderConvChatFeed(false);
+          }
+        }).catch(() => {});
+      } else {
+        lastTap = { id, time: now };
+      }
+    });
+  }
+
+  // Close floating Instagram popovers on outside click / Escape
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('.ig-rx-bar, .ig-more-menu, [data-social="ig-open-rx"], [data-social="ig-open-more"]')) {
+      closeIgPopovers();
+    }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeIgPopovers();
+  });
+
+  function renderMessageBubble(m, opts = {}) {
+    return renderIgMessageList([m], { ...opts, showSenderNames: Boolean(opts.isRoom) });
   }
 
   // ---- VIEW 1: FRIENDS ----
@@ -1047,14 +1227,19 @@ npm run dev</pre>
     const q = S.roomSearch.trim().toLowerCase();
     const list = q ? S.roomMessages.filter(m => String(m.body || '').toLowerCase().includes(q) || String(m.sender?.name || '').toLowerCase().includes(q)) : S.roomMessages;
     feed.innerHTML = list.length === 0
-      ? `<div style="text-align:center;color:var(--text-muted);font-size:12.5px;padding:24px 0">No messages yet. Say hello or send a sticker!</div>`
-      : list.map(m => renderMessageBubble(m, { isRoom: true, canMod })).join('');
+      ? `<div class="dm-empty-state"><strong>${q ? 'No matching messages' : 'Say hello'}</strong><span>${q ? `No messages match "${esc(S.roomSearch)}".` : 'Send a message or floating sticker to the room.'}</span></div>`
+      : renderIgMessageList(list, { isRoom: true, canMod, showSenderNames: true });
+    bindIgDoubleTap(feed);
     feed.scrollTop = feed.scrollHeight;
   }
 
   function renderRoomScreen() {
     const meId = sess()?.getUser()?.id;
     const isOwner = roomMemberRole(S.roomData, meId) === 'owner';
+    const members = S.roomData?.members || [];
+    const studyingCount = members.filter(m => m.timerStatus === 'running' || m.timerStatus === 'studying').length;
+    const roomSub = studyingCount > 0 ? `${studyingCount} studying · ${members.length} in room` : `${members.length} in room`;
+
     renderMain(`
       <div class="stack" style="gap:14px">
         <div class="between" style="flex-wrap:wrap;gap:8px">
@@ -1075,21 +1260,40 @@ npm run dev</pre>
             <div class="participant-grid" id="social-room-participants"></div>
           </div>
 
-          <div class="chat-box">
-            <div class="between" style="padding:10px 12px;border-bottom:1px solid var(--border);gap:8px">
-              <strong style="font-size:13.5px">Room Chat</strong>
-              <input class="input" id="room-chat-search" placeholder="Search chat…" value="${esc(S.roomSearch)}" style="max-width:160px;padding:4px 8px;font-size:12px">
+          <section class="ig-chat ig-room-chat" aria-label="Room chat">
+            <header class="ig-chat-header">
+              <span class="ig-msg-avatar">${esc(initials(S.roomData?.name || 'R'))}</span>
+              <div class="ig-head-title">
+                <strong>${esc(S.roomData?.name || 'Room Chat')}</strong>
+                <span class="ig-head-status ${studyingCount > 0 ? 'online' : ''}">${esc(roomSub)}</span>
+              </div>
+              <div class="ig-head-actions">
+                <button type="button" class="ig-icon-btn ${S.roomShowSearch ? 'active' : ''}" data-social="toggle-room-search" title="Search chat" aria-label="Search chat">${igIcon('search')}</button>
+              </div>
+            </header>
+
+            ${S.roomShowSearch ? `
+              <div class="ig-search-drawer">
+                <input class="ig-search-input" id="room-chat-search" type="search" placeholder="Search room chat…" value="${esc(S.roomSearch)}" autocomplete="off">
+                <button type="button" class="ig-icon-btn" data-social="toggle-room-search" aria-label="Close search">${igIcon('close')}</button>
+              </div>` : ''}
+
+            <div class="ig-feed-wrap">
+              <div class="ig-feed" id="social-room-chat-feed"></div>
             </div>
-            <div class="chat-feed" id="social-room-chat-feed"></div>
-            <div id="social-typing-ind" style="font-size:11.5px;color:var(--text-muted);padding:0 12px;min-height:16px">${esc(S.typingText)}</div>
+
+            <div id="social-typing-ind" class="ig-typing-bar ${S.typingText ? 'visible' : ''}">${esc(S.typingText)}</div>
             <div id="social-room-sticker-host">${S.stickerTarget === 'room' ? renderStickerPickerHtml() : ''}</div>
-            ${S.replyTo ? `<div class="between" style="padding:4px 10px;background:var(--accent-soft);font-size:11.5px"><span>Replying to ${esc(S.replyTo.sender || 'message')}</span><button class="btn btn-ghost btn-sm" data-social="cancel-reply">×</button></div>` : ''}
-            <form class="chat-input-bar" id="social-room-chat-form">
-              <button type="button" class="btn btn-sm" data-social="toggle-sticker" data-target="room" title="Stickers">Stickers</button>
-              <input class="input" name="body" placeholder="Type a message…" autocomplete="off" style="flex:1">
-              <button type="submit" class="btn btn-primary btn-sm">Send</button>
-            </form>
-          </div>
+
+            <div class="ig-composer-zone">
+              ${S.replyTo ? `<div class="ig-reply-banner"><span>Replying to <strong>${esc(S.replyTo.sender || 'message')}</strong></span><button type="button" class="ig-icon-btn" data-social="cancel-reply" aria-label="Cancel reply">${igIcon('close')}</button></div>` : ''}
+              <form class="ig-composer-pill" id="social-room-chat-form">
+                <button type="button" class="ig-composer-icon" data-social="toggle-sticker" data-target="room" title="Stickers" aria-label="Stickers">${igIcon('smile')}</button>
+                <textarea class="ig-composer-input" id="room-composer-ta" name="body" rows="1" placeholder="Message…" enterkeyhint="send"></textarea>
+                <button type="submit" class="ig-send-btn is-heart" id="room-send-btn" aria-label="Send">❤️</button>
+              </form>
+            </div>
+          </section>
         </div>
       </div>`);
 
@@ -1102,23 +1306,41 @@ npm run dev</pre>
       renderRoomChatFeed();
     });
 
-    const inputEl = document.querySelector('#social-room-chat-form input[name="body"]');
-    inputEl?.addEventListener('input', () => {
+    const ta = document.getElementById('room-composer-ta');
+    const sendBtn = document.getElementById('room-send-btn');
+    const syncRoomComposer = () => {
+      if (!ta) return;
+      ta.style.height = 'auto';
+      ta.style.height = `${Math.min(ta.scrollHeight, 120)}px`;
+      const hasText = Boolean(ta.value.trim());
+      if (sendBtn) {
+        sendBtn.textContent = hasText ? 'Send' : '❤️';
+        sendBtn.classList.toggle('is-heart', !hasText);
+      }
+    };
+    ta?.addEventListener('input', () => {
+      syncRoomComposer();
       rt?.emit('chat:typing', { roomId: S.roomId, isTyping: true });
       clearTimeout(S.typingTimeout);
       S.typingTimeout = setTimeout(() => rt?.emit('chat:typing', { roomId: S.roomId, isTyping: false }), 1500);
     });
+    ta?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        document.getElementById('social-room-chat-form')?.requestSubmit?.();
+      }
+    });
 
     document.getElementById('social-room-chat-form')?.addEventListener('submit', async (e) => {
       e.preventDefault();
-      const body = String(new FormData(e.target).get('body') || '').trim();
-      if (!body) return;
+      const raw = String(ta?.value || '').trim();
+      const body = raw || '❤️';
       try {
         const res = await api.sendMessage({ roomId: S.roomId, body, replyToId: S.replyTo?.id || undefined });
         if (res?.message && !S.roomMessages.some(m => m.id === res.message.id)) {
           S.roomMessages.push(res.message);
         }
-        e.target.reset();
+        if (ta) { ta.value = ''; syncRoomComposer(); }
         S.replyTo = null;
         rt?.emit('chat:typing', { roomId: S.roomId, isTyping: false });
         renderRoomChatFeed();
@@ -1546,6 +1768,8 @@ npm run dev</pre>
     const list = q
       ? S.convMessages.filter(m => String(m.body || '').toLowerCase().includes(q))
       : S.convMessages;
+    const active = S.conversations.find(c => c.id === S.convId);
+    const isGroup = active?.type === 'group';
 
     if (list.length === 0) {
       feed.innerHTML = q
@@ -1559,33 +1783,17 @@ npm run dev</pre>
             </div>
           </div>`;
     } else {
-      const byId = new Map(S.convMessages.map(m => [m.id, m]));
-      const GROUP_GAP_MS = 3 * 60 * 1000;
-      const parts = [];
-      if (S.dmHasMore && !q) {
-        parts.push(`<div class="dm-load-more-wrap"><button type="button" class="btn btn-sm dm-load-more-btn" data-social="dm-load-more" ${S.dmLoadingMore ? 'disabled' : ''}>${S.dmLoadingMore ? 'Loading…' : 'Load older messages'}</button></div>`);
-      }
-      for (let i = 0; i < list.length; i++) {
-        const m = list[i];
-        const prev = i > 0 ? list[i - 1] : null;
-        const next = i < list.length - 1 ? list[i + 1] : null;
-        const curDay = new Date(m.createdAt).toDateString();
-        const prevDay = prev ? new Date(prev.createdAt).toDateString() : null;
-        const nextDay = next ? new Date(next.createdAt).toDateString() : null;
-        const showDivider = !prev || curDay !== prevDay;
-        const samePrev = Boolean(prev && !showDivider && prev.senderId === m.senderId && Math.abs(new Date(m.createdAt) - new Date(prev.createdAt)) <= GROUP_GAP_MS);
-        const sameNext = Boolean(next && nextDay === curDay && next.senderId === m.senderId && Math.abs(new Date(next.createdAt) - new Date(m.createdAt)) <= GROUP_GAP_MS);
-        parts.push(renderDmMessageItem(m, {
-          isGroupStart: !samePrev,
-          isGroupEnd: !sameNext,
-          showDivider,
-          dividerLabel: formatDayDivider(m.createdAt),
-          replySource: m.replyToId ? byId.get(m.replyToId) : null
-        }));
-      }
-      feed.innerHTML = parts.join('');
+      const loadMoreHtml = S.dmHasMore && !q
+        ? `<div class="dm-load-more-wrap"><button type="button" class="btn btn-sm" data-social="dm-load-more" ${S.dmLoadingMore ? 'disabled' : ''}>${S.dmLoadingMore ? 'Loading…' : 'Load older messages'}</button></div>`
+        : '';
+      feed.innerHTML = loadMoreHtml + renderIgMessageList(list, {
+        isRoom: false,
+        showSenderNames: Boolean(isGroup),
+        seenLabel: 'Sent'
+      });
     }
 
+    bindIgDoubleTap(feed);
     if (smooth || wasNearBottom) {
       if (smooth && typeof feed.scrollTo === 'function') {
         feed.scrollTo({ top: feed.scrollHeight, behavior: 'smooth' });
@@ -1731,55 +1939,55 @@ npm run dev</pre>
           </div>
         </aside>
 
-        <section class="dm-thread-pane" aria-label="Chat thread">
-          <header class="dm-thread-header">
-            <button type="button" class="btn btn-ghost btn-icon dm-back-btn" data-social="conv-back" aria-label="Back to conversations">${dmIcon('back')}</button>
+        <section class="ig-chat" aria-label="Chat thread">
+          <header class="ig-chat-header">
+            <button type="button" class="ig-icon-btn ig-back-btn" data-social="conv-back" aria-label="Back to conversations">${igIcon('back')}</button>
             ${active ? `
               <span class="dm-avatar-wrap">
                 <span class="avatar dm-avatar sm">${esc(initials(activeTitle))}</span>
                 ${active.type !== 'group' ? `<span id="dm-header-dot" class="presence-dot dm-dot ${activeOnline ? 'online' : ''}"></span>` : ''}
               </span>
-              <div class="dm-thread-title-group">
+              <div class="ig-head-title">
                 <strong>${esc(activeTitle)}</strong>
-                <span id="dm-header-status" class="dm-thread-status ${activeOnline ? 'online' : ''}">${esc(activeMeta)}</span>
+                <span id="dm-header-status" class="ig-head-status ${activeOnline ? 'online' : ''}">${esc(activeMeta)}</span>
               </div>
-              <div class="dm-header-actions">
-                <button type="button" class="btn btn-ghost btn-icon btn-sm ${S.dmShowSearchBar ? 'active' : ''}" data-social="toggle-dm-search" title="Search in chat" aria-label="Search in chat">${dmIcon('search')}</button>
-                <button type="button" class="btn btn-ghost btn-icon btn-sm ${S.dmInfoOpen ? 'active' : ''}" data-social="toggle-dm-info" title="Conversation info" aria-label="Conversation info">${dmIcon('info')}</button>
+              <div class="ig-head-actions">
+                <button type="button" class="ig-icon-btn ${S.dmShowSearchBar ? 'active' : ''}" data-social="toggle-dm-search" title="Search in chat" aria-label="Search in chat">${igIcon('search')}</button>
+                <button type="button" class="ig-icon-btn ${S.dmInfoOpen ? 'active' : ''}" data-social="toggle-dm-info" title="Conversation info" aria-label="Conversation info">${igIcon('info')}</button>
               </div>
             ` : `
-              <div class="dm-thread-title-group">
+              <div class="ig-head-title">
                 <strong>Messages</strong>
-                <span class="dm-thread-status">Select a conversation to begin</span>
+                <span class="ig-head-status">Select a conversation</span>
               </div>
             `}
           </header>
 
           ${active && S.dmShowSearchBar ? `
-            <div class="dm-inchat-search">
-              <input id="dm-inchat-search-input" class="dm-search-input" type="search" value="${esc(S.dmInChatSearch)}" placeholder="Find in conversation…" autocomplete="off">
-              <button type="button" class="btn btn-ghost btn-sm" data-social="toggle-dm-search">Close</button>
+            <div class="ig-search-drawer">
+              <input id="dm-inchat-search-input" class="ig-search-input" type="search" value="${esc(S.dmInChatSearch)}" placeholder="Search conversation…" autocomplete="off">
+              <button type="button" class="ig-icon-btn" data-social="toggle-dm-search" aria-label="Close search">${igIcon('close')}</button>
             </div>` : ''}
 
-          <div class="dm-feed-wrap">
-            <div class="chat-feed dm-chat-feed" id="social-conv-chat-feed"></div>
-            <button type="button" id="dm-scroll-bottom-btn" class="dm-scroll-bottom" data-social="dm-scroll-bottom" aria-label="Scroll to latest">${dmIcon('down')}</button>
+          <div class="ig-feed-wrap">
+            <div class="ig-feed" id="social-conv-chat-feed"></div>
+            <button type="button" id="dm-scroll-bottom-btn" class="ig-scroll-bottom" data-social="dm-scroll-bottom" aria-label="Scroll to latest">${igIcon('down')}</button>
           </div>
 
-          <div id="social-dm-typing" class="dm-typing-bar" aria-live="polite"></div>
+          <div id="social-dm-typing" class="ig-typing-bar" aria-live="polite"></div>
           <div id="social-conv-sticker-host">${S.stickerTarget === 'conv' ? renderStickerPickerHtml() : ''}</div>
 
           ${active ? `
-            <div class="dm-composer-zone">
+            <div class="ig-composer-zone">
               ${S.dmReplyTo ? `
-                <div class="dm-reply-banner">
+                <div class="ig-reply-banner">
                   <span>Replying to <strong>${esc(S.dmReplyTo.sender)}</strong></span>
-                  <button type="button" class="btn btn-ghost btn-icon btn-sm" data-social="dm-clear-reply" aria-label="Cancel reply">${dmIcon('close')}</button>
+                  <button type="button" class="ig-icon-btn" data-social="dm-clear-reply" aria-label="Cancel reply">${igIcon('close')}</button>
                 </div>` : ''}
-              <form class="dm-composer" id="social-conv-chat-form">
-                <button type="button" class="dm-icon-pill" data-social="toggle-sticker" data-target="conv" title="Stickers & reactions" aria-label="Stickers">${dmIcon('smile')}</button>
-                <textarea class="dm-composer-input" id="dm-composer-textarea" name="body" rows="1" placeholder="Message ${esc(activeTitle)}…" enterkeyhint="send"></textarea>
-                <button type="submit" class="dm-send-pill" id="dm-send-btn" disabled aria-label="Send message">${dmIcon('send')}</button>
+              <form class="ig-composer-pill" id="social-conv-chat-form">
+                <button type="button" class="ig-composer-icon" data-social="toggle-sticker" data-target="conv" title="Stickers" aria-label="Stickers">${igIcon('smile')}</button>
+                <textarea class="ig-composer-input" id="dm-composer-textarea" name="body" rows="1" placeholder="Message…" enterkeyhint="send"></textarea>
+                <button type="submit" class="ig-send-btn is-heart" id="dm-send-btn" aria-label="Send">❤️</button>
               </form>
             </div>` : `
             <div class="dm-no-active-footer">Pick a conversation from the sidebar to start chatting.</div>`}
@@ -1812,8 +2020,12 @@ npm run dev</pre>
     const syncComposer = () => {
       if (!textarea) return;
       textarea.style.height = 'auto';
-      textarea.style.height = `${Math.min(textarea.scrollHeight, 128)}px`;
-      if (sendBtn) sendBtn.disabled = !textarea.value.trim();
+      textarea.style.height = `${Math.min(textarea.scrollHeight, 120)}px`;
+      const hasText = Boolean(textarea.value.trim());
+      if (sendBtn) {
+        sendBtn.textContent = hasText ? 'Send' : '❤️';
+        sendBtn.classList.toggle('is-heart', !hasText);
+      }
     };
     textarea?.addEventListener('input', () => {
       syncComposer();
@@ -1837,8 +2049,9 @@ npm run dev</pre>
 
     document.getElementById('social-conv-chat-form')?.addEventListener('submit', async (e) => {
       e.preventDefault();
-      const body = String(textarea?.value || '').trim();
-      if (!body || !S.convId) return;
+      const raw = String(textarea?.value || '').trim();
+      const body = raw || '❤️';
+      if (!S.convId) return;
       clearTimeout(S.dmTypingStopTimer);
       rt?.emit('dm:stop_typing', { conversationId: S.convId });
 
@@ -2400,6 +2613,28 @@ npm run dev</pre>
       if (S.dmInfoOpen && !S.dmInfoData) loadDmInfoPanelData();
       return;
     }
+    if (act === 'ig-open-rx') {
+      openIgReactionBar(el, el.dataset.id);
+      return;
+    }
+    if (act === 'ig-open-more') {
+      openIgMoreMenu(el, {
+        id: el.dataset.id,
+        body: el.dataset.body || '',
+        isRoom: el.dataset.isRoom === '1',
+        canMod: el.dataset.canMod === '1',
+        canDelete: el.dataset.canDel === '1',
+        pinned: el.dataset.pinned === '1'
+      });
+      return;
+    }
+    if (act === 'toggle-room-search') {
+      S.roomShowSearch = !S.roomShowSearch;
+      if (!S.roomShowSearch) S.roomSearch = '';
+      renderRoomScreen();
+      if (S.roomShowSearch) document.getElementById('room-chat-search')?.focus();
+      return;
+    }
     if (act === 'toggle-dm-search') {
       S.dmShowSearchBar = !S.dmShowSearchBar;
       if (!S.dmShowSearchBar) S.dmInChatSearch = '';
@@ -2654,12 +2889,22 @@ npm run dev</pre>
                         </div>
                       </div>`).join('')}
                     ${(t.messages || []).length ? `
-                      <div class="stack" style="gap:6px;margin-bottom:8px;padding-left:10px;border-left:2px solid var(--border)">
-                        ${t.messages.map(m => `<div style="font-size:12.5px"><strong>${m.senderType === 'admin' ? 'Support' : 'You'}:</strong> ${esc(m.body)} <span style="font-size:11px;color:var(--text-muted)">(${esc(fmtTime(m.createdAt))})</span></div>`).join('')}
+                      <div class="ig-mini-thread">
+                        ${t.messages.map(m => {
+                          const mine = m.senderType !== 'admin';
+                          return `
+                            <div class="ig-msg-row ${mine ? 'mine' : 'theirs'} group-start group-end">
+                              ${!mine ? `<span class="ig-msg-avatar">S</span>` : ''}
+                              <div class="ig-msg-col">
+                                ${!mine ? `<div class="ig-msg-sender">Support</div>` : ''}
+                                <div class="ig-bubble" title="${esc(fmtTime(m.createdAt))}"><div class="ig-bubble-text">${esc(m.body)}</div></div>
+                              </div>
+                            </div>`;
+                        }).join('')}
                       </div>` : ''}
-                    <form class="row-wrap support-reply-form" data-ticket-id="${esc(t.id)}" style="gap:6px">
-                      <input class="input" name="body" placeholder="Write a reply…" style="flex:1;min-width:180px" required>
-                      <button type="submit" class="btn btn-sm">Reply</button>
+                    <form class="ig-composer-pill support-reply-form" data-ticket-id="${esc(t.id)}" style="margin-top:8px">
+                      <input class="ig-composer-input" name="body" placeholder="Message support…" autocomplete="off" required>
+                      <button type="submit" class="ig-send-btn">Send</button>
                     </form>
                   </div>`).join('')}
               </div>`}

@@ -616,35 +616,55 @@ npm run dev</pre>`,
   function openAiModal() {
     openModal(
       'AI Study Coach · FreeLLMAPI',
-      `<div class="stack" style="gap:12px">
-        <p style="margin:0;font-size:13px;color:var(--text-secondary)">Powered server-side by <strong>FreeLLMAPI</strong> (<code>FREELLMAPI_BASE_URL</code> + <code>FREELLMAPI_API_KEY</code>). No API keys are ever sent to your browser.</p>
-        <form id="bridge-ai-form" class="stack" style="gap:10px">
-          <textarea class="textarea" name="prompt" placeholder="Ask for a study plan, revision strategy, or mistake review…" required></textarea>
-          <button class="btn btn-primary" type="submit">Ask Study Coach</button>
-        </form>
-        <div id="bridge-ai-reply" style="font-size:13px;white-space:pre-wrap;color:var(--text)"></div>
+      `<div class="ig-chat" style="border-radius:14px">
+        <div class="ig-mini-thread" id="bridge-ai-thread" style="min-height:180px;max-height:360px;padding:12px">
+          <div class="ig-msg-row theirs group-start group-end">
+            <span class="ig-msg-avatar">AI</span>
+            <div class="ig-msg-col">
+              <div class="ig-bubble"><div class="ig-bubble-text">Ask me for a study plan, revision strategy, or mistake review.</div></div>
+            </div>
+          </div>
+        </div>
+        <div class="ig-composer-zone" style="padding:8px 0 0">
+          <form id="bridge-ai-form" class="ig-composer-pill">
+            <input class="ig-composer-input" name="prompt" placeholder="Message Study Coach…" autocomplete="off" required>
+            <button class="ig-send-btn" type="submit">Send</button>
+          </form>
+        </div>
       </div>`
     );
 
+    const thread = document.getElementById('bridge-ai-thread');
+    const appendBubble = (text, mine) => {
+      if (!thread) return null;
+      const row = document.createElement('div');
+      row.className = `ig-msg-row ${mine ? 'mine' : 'theirs'} group-start group-end`;
+      row.innerHTML = `${!mine ? '<span class="ig-msg-avatar">AI</span>' : ''}<div class="ig-msg-col"><div class="ig-bubble"><div class="ig-bubble-text"></div></div></div>`;
+      row.querySelector('.ig-bubble-text').textContent = text;
+      thread.appendChild(row);
+      thread.scrollTop = thread.scrollHeight;
+      return row.querySelector('.ig-bubble-text');
+    };
+
     document.getElementById('bridge-ai-form')?.addEventListener('submit', async (e) => {
       e.preventDefault();
-      const out = document.getElementById('bridge-ai-reply');
+      const input = e.target.querySelector('input[name="prompt"]');
+      const prompt = String(input?.value || '').trim();
+      if (!prompt) return;
+      appendBubble(prompt, true);
+      if (input) input.value = '';
       if (!backendOnline || !currentUser || !activeWorkspaceId) {
-        out.style.color = 'var(--warn)';
-        out.textContent = 'Start the backend server, sign in, and set FREELLMAPI_API_KEY in .env to enable AI Study Coach.';
+        appendBubble('Start the backend server, sign in, and set FREELLMAPI_API_KEY in .env to enable AI Study Coach.', false);
         return;
       }
-      out.style.color = 'var(--text-muted)';
-      out.textContent = 'Thinking…';
+      const replyEl = appendBubble('Thinking…', false);
       try {
-        const fd = new FormData(e.target);
-        const r = await api.askAiCoach(activeWorkspaceId, fd.get('prompt'));
-        out.style.color = 'var(--text)';
-        out.textContent = `${r.reply}\n\n— Model: ${r.model}${r.routedVia ? ` via ${r.routedVia}` : ''}`;
+        const r = await api.askAiCoach(activeWorkspaceId, prompt);
+        if (replyEl) replyEl.textContent = `${r.reply}\n\n— ${r.model}${r.routedVia ? ` via ${r.routedVia}` : ''}`;
       } catch (err) {
-        out.style.color = 'var(--bad)';
-        out.textContent = err.message;
+        if (replyEl) replyEl.textContent = err.message;
       }
+      if (thread) thread.scrollTop = thread.scrollHeight;
     });
   }
 
