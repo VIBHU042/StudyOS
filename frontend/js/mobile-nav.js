@@ -130,12 +130,35 @@
     if (!('serviceWorker' in navigator)) return;
     const isSecure = location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1';
     if (!isSecure) return;
+
+    // One-shot OTA reload when a new Service Worker takes control (never loops)
+    const RELOAD_KEY = 'studyos_sw_ota_reloaded_46';
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      try {
+        if (sessionStorage.getItem(RELOAD_KEY)) return;
+        sessionStorage.setItem(RELOAD_KEY, '1');
+      } catch (_) {}
+      window.location.reload();
+    });
+
+    let activeReg = null;
+    const checkUpdate = () => {
+      if (activeReg && typeof activeReg.update === 'function') {
+        activeReg.update().catch(() => {});
+      }
+    };
+
     window.addEventListener('load', () => {
       navigator.serviceWorker.register('/sw.js', { scope: '/' })
         .then((reg) => {
-          if (reg && typeof reg.update === 'function') reg.update().catch(() => {});
+          activeReg = reg;
+          checkUpdate();
         })
         .catch(() => {});
+    });
+
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) checkUpdate();
     });
   }
 

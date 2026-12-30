@@ -751,6 +751,143 @@
     }
   }
 
+  let isApplyingRemoteTimer = false;
+  let timerSyncSocketBound = false;
+  let lastRemoteTimerPullMs = 0;
+
+  function myDeviceId() {
+    return window.StudyCloudSync?.getDeviceId?.() || 'local';
+  }
+
+  function pushActiveTimerToCloud() {
+    if (isApplyingRemoteTimer) return;
+    if (!window.StudyAPI?.updateActiveFocusTimer || !window.StudySession?.getUser?.()) return;
+    const sub = state.data?.subjects?.find(s => s.id === state.timer.subjectId);
+    const isRunning = Boolean(state.timer.running);
+    const status = isRunning ? 'running' : (state.timer.elapsedSec > 0 ? 'paused' : 'idle');
+    const startedAt = isRunning ? new Date(state.timer.lastResumedAtMs || Date.now()).toISOString() : null;
+    const endsAt = (isRunning && state.timer.mode === 'pomodoro' && state.timer.targetSec > 0)
+      ? new Date((state.timer.lastResumedAtMs || Date.now()) + Math.max(0, state.timer.targetSec - (Number(state.timer.accumulatedSec) || 0)) * 1000).toISOString()
+      : null;
+
+    if (status === 'running' && !state.timer.sessionKey) {
+      state.timer.sessionKey = `ft_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    } else if (status === 'idle') {
+      state.timer.sessionKey = null;
+    }
+
+    window.StudyAPI.updateActiveFocusTimer({
+      status,
+      mode: state.timer.mode || 'pomodoro',
+      phase: state.timer.phase || 'focus',
+      round: Number(state.timer.round) || 1,
+      subjectId: state.timer.subjectId || null,
+      subjectName: sub?.name || '',
+      activity: state.timer.phase === 'break' ? 'Break' : 'Focus Block',
+      goalNote: String(state.timer.goalNote || '').trim(),
+      targetSec: Math.max(60, Number(state.timer.targetSec) || 3000),
+      elapsedSec: Math.max(0, Math.round(Number(isRunning ? state.timer.accumulatedSec : state.timer.elapsedSec) || 0)),
+      startedAt,
+      endsAt,
+      sessionKey: state.timer.sessionKey || null,
+      deviceId: myDeviceId()
+    }).catch(() => {});
+  }
+
+  function applyRemoteFocusTimer(remote) {
+    if (!remote || typeof remote !== 'object') return;
+    if (remote.deviceId && remote.deviceId === myDeviceId()) return; // ignore our own echo
+
+    isApplyingRemoteTimer = true;
+    try {
+      if (state.timer.intervalId) {
+        clearInterval(state.timer.intervalId);
+        state.timer.intervalId = null;
+      }
+
+      if (remote.mode) state.timer.mode = remote.mode;
+      if (remote.phase) state.timer.phase = remote.phase;
+      if (remote.round) state.timer.round = Math.max(1, Number(remote.round) || 1);
+      if (remote.subjectId && state.data?.subjects?.some(s => s.id === remote.subjectId)) {
+        state.timer.subjectId = remote.subjectId;
+      }
+      if (typeof remote.goalNote === 'string') state.timer.goalNote = remote.goalNote;
+      if (remote.targetSec) state.timer.targetSec = Math.max(60, Number(remote.targetSec) || 3000);
+      state.timer.sessionKey = remote.sessionKey || null;
+
+      if (remote.status === 'running' && remote.startedAt) {
+        const startedMs = new Date(remote.startedAt).getTime();
+        const baseAcc = Math.max(0, Number(remote.elapsedSec) || 0);
+        state.timer.accumulatedSec = baseAcc;
+        state.timer.lastResumedAtMs = Number.isNaN(startedMs) ? Date.now() : startedMs;
+        state.timer.elapsedSec = baseAcc + Math.max(0, Math.floor((Date.now() - state.timer.lastResumedAtMs) / 1000));
+        state.timer.running = true;
+        if (window.StudyFocusBlocker?.syncWithTimer) window.StudyFocusBlocker.syncWithTimer(state.timer);
+        state.timer.intervalId = setInterval(() => {
+          syncElapsedFromClock();
+          updateClockDOM();
+          if (state.timer.mode === 'pomodoro' && state.timer.elapsedSec >= state.timer.targetSec) {
+            completeCurrentPhase();
+          }
+        }, 1000);
+      } else if (remote.status === 'paused') {
+        state.timer.running = false;
+        state.timer.lastResumedAtMs = null;
+        state.timer.accumulatedSec = Math.max(0, Number(remote.elapsedSec) || 0);
+        state.timer.elapsedSec = state.timer.accumulatedSec;
+        if (window.StudyFocusBlocker?.syncWithTimer) window.StudyFocusBlocker.syncWithTimer(state.timer);
+      } else {
+        state.timer.running = false;
+        state.timer.lastResumedAtMs = null;
+        state.timer.accumulatedSec = 0;
+        state.timer.elapsedSec = 0;
+        if (window.StudyFocusBlocker?.syncWithTimer) window.StudyFocusBlocker.syncWithTimer(state.timer);
+      }
+
+      if (state.view === 'focus') renderMain();
+      else updateClockDOM();
+    } finally {
+      isApplyingRemoteTimer = false;
+    }
+  }
+
+  async function pullActiveFocusTimer(force = false) {
+    if (!window.StudyAPI?.getActiveFocusTimer || !window.StudySession?.getUser?.()) return;
+    const now = Date.now();
+    if (!force && now - lastRemoteTimerPullMs < 2500) return;
+    lastRemoteTimerPullMs = now;
+    try {
+      const res = await window.StudyAPI.getActiveFocusTimer();
+      if (res?.timer) applyRemoteFocusTimer(res.timer);
+    } catch (_) {}
+  }
+
+  function bindTimerCrossDeviceSync() {
+    if (timerSyncSocketBound) return;
+    timerSyncSocketBound = true;
+    const rt = window.StudyRealtime;
+    if (rt && typeof rt.on === 'function') {
+      rt.on('focus:timer_sync', (p) => {
+        if (p?.sourceDeviceId && p.sourceDeviceId === myDeviceId()) return;
+        if (p?.timer) applyRemoteFocusTimer(p.timer);
+      });
+      rt.on('reconnect', () => pullActiveFocusTimer(true));
+    }
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) pullActiveFocusTimer(false);
+    });
+    window.addEventListener('focus', () => pullActiveFocusTimer(false));
+    window.addEventListener('online', () => pullActiveFocusTimer(true));
+  }
+
+  window.addEventListener('studyos:auth', (e) => {
+    const d = e.detail || {};
+    if (d.backendOnline && d.user) {
+      bindTimerCrossDeviceSync();
+      pullActiveFocusTimer(true);
+    }
+  });
+
   function stopTimer(silent = false) {
     if (state.timer.running) {
       syncElapsedFromClock();
@@ -765,6 +902,7 @@
     if (!silent) {
       emitTimerSync(state.timer.elapsedSec > 0 ? 'paused' : 'idle');
       if (window.StudyFocusBlocker?.syncWithTimer) window.StudyFocusBlocker.syncWithTimer(state.timer);
+      pushActiveTimerToCloud();
     }
   }
 
@@ -775,6 +913,7 @@
     state.timer.running = true;
     emitTimerSync(state.timer.phase === 'break' ? 'break' : 'studying');
     if (window.StudyFocusBlocker?.syncWithTimer) window.StudyFocusBlocker.syncWithTimer(state.timer);
+    pushActiveTimerToCloud();
     state.timer.intervalId = setInterval(() => {
       syncElapsedFromClock();
       updateClockDOM();
@@ -787,8 +926,11 @@
   function logMinutes(mins, labelNote) {
     if (mins < 1) return 0;
     const date = S.todayYMD();
+    // Deterministic id prevents double-logging the same completed timer block across two open devices
+    const stableId = state.timer.sessionKey ? `${state.timer.sessionKey}_r${state.timer.round}` : S.uid();
+    if (state.data.sessions.some(s => s.id === stableId)) return 0;
     state.data.sessions.push({
-      id: S.uid(),
+      id: stableId,
       date,
       subjectId: state.timer.subjectId || (state.data.subjects[0] && state.data.subjects[0].id),
       chapter: (state.timer.goalNote || '').trim(),
@@ -801,6 +943,7 @@
     });
     const xpGain = Math.round(mins * 0.5);
     state.data.xpLedger.push({ id: S.uid(), date, xp: xpGain, reason: `Focus block (${S.hm(mins)})`, type: 'earn' });
+    state.timer.sessionKey = null;
     persist();
     return xpGain;
   }

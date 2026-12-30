@@ -6,6 +6,7 @@ const { validateBody, asyncHandler } = require('../middleware/validate');
 const { calculateSessionXp } = require('../services/gamificationService');
 const { slugify, toLocalYMD } = require('../utils/dates');
 const { notFound } = require('../utils/errors');
+const { emitWorkspaceSync } = require('../services/activeTimerService');
 
 const router = express.Router({ mergeParams: true });
 router.use(requireAuth, requireWorkspace);
@@ -237,6 +238,13 @@ router.post('/sessions', validateBody(sessionSchema), asyncHandler(async (req, r
     return { session, xpAwarded, deduplicated: false };
   });
 
+  if (!result.deduplicated) {
+    emitWorkspaceSync(req.app.get('io'), req.user.id, {
+      workspaceId: req.workspace.id,
+      sourceDeviceId: req.headers['x-studyos-device-id'] || req.body?.deviceId || null,
+      reason: 'session_created'
+    });
+  }
   res.status(result.deduplicated ? 200 : 201).json(result);
 }));
 
@@ -248,6 +256,11 @@ router.delete('/sessions/:sessionId', asyncHandler(async (req, res) => {
     prisma.xpLedger.deleteMany({ where: { workspaceId: req.workspace.id, refId: s.id, refType: 'study_session' } }),
     prisma.studySession.delete({ where: { id: s.id } })
   ]);
+  emitWorkspaceSync(req.app.get('io'), req.user.id, {
+    workspaceId: req.workspace.id,
+    sourceDeviceId: req.headers['x-studyos-device-id'] || null,
+    reason: 'session_deleted'
+  });
   res.json({ ok: true });
 }));
 
@@ -259,6 +272,11 @@ router.put('/completions', asyncHandler(async (req, res) => {
     where: { workspaceId_subjectId_localDate: { workspaceId: req.workspace.id, subjectId, localDate } },
     update: { completed: Boolean(completed) },
     create: { workspaceId: req.workspace.id, subjectId, localDate, completed: Boolean(completed) }
+  });
+  emitWorkspaceSync(req.app.get('io'), req.user.id, {
+    workspaceId: req.workspace.id,
+    sourceDeviceId: req.headers['x-studyos-device-id'] || null,
+    reason: 'completion_updated'
   });
   res.json({ completion: row });
 }));

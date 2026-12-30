@@ -64,7 +64,7 @@ function createApp() {
   app.use(express.json({ limit: '5mb' }));
 
   // Health & version checks (Render healthCheckPath uses /api/health)
-  const UI_VERSION = '4.5-blocker';
+  const UI_VERSION = '4.6-sync';
   const healthPayload = (_req, res) => {
     res.json({ status: 'ok', service: 'studyos-v4', uiVersion: UI_VERSION, realtime: 'socket.io', time: new Date().toISOString() });
   };

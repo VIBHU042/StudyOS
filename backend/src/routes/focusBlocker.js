@@ -3,6 +3,7 @@ const { getPrisma } = require('../db/prisma');
 const { requireAuth } = require('../middleware/auth');
 const { asyncHandler } = require('../middleware/validate');
 const blockerService = require('../services/focusBlockerService');
+const activeTimerService = require('../services/activeTimerService');
 
 const router = express.Router();
 
@@ -51,6 +52,23 @@ router.put('/focus/blocker', requireAuth, asyncHandler(async (req, res) => {
     active,
     serverNow: new Date(nowMs).toISOString()
   });
+}));
+
+// Cross-Device Live Focus Timer Sync (zero breaking Prisma migrations)
+router.get('/focus/timer', requireAuth, asyncHandler(async (req, res) => {
+  const timer = await activeTimerService.getActiveFocusTimer(getPrisma(), req.user.id);
+  res.json({
+    timer,
+    serverNow: new Date().toISOString()
+  });
+}));
+
+router.put('/focus/timer', requireAuth, asyncHandler(async (req, res) => {
+  const timer = await activeTimerService.updateActiveFocusTimer(getPrisma(), req.user.id, req.body || {});
+  const serverNow = new Date().toISOString();
+  const io = req.app.get('io');
+  activeTimerService.emitFocusTimerSync(io, req.user.id, timer, serverNow);
+  res.json({ timer, serverNow });
 }));
 
 module.exports = router;

@@ -193,6 +193,10 @@ window.StudyAPI = (function () {
 
     // v4.5 Unified Focus Blocker
     getFocusBlocker: () => request('/focus/blocker'),
-    updateFocusBlocker: (body) => request('/focus/blocker', { method: 'PUT', body })
+    updateFocusBlocker: (body) => request('/focus/blocker', { method: 'PUT', body }),
+
+    // v4.6 Cross-Device Live Focus Timer Sync
+    getActiveFocusTimer: () => request('/focus/timer'),
+    updateActiveFocusTimer: (body) => request('/focus/timer', { method: 'PUT', body })
   };
 })();

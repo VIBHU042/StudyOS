@@ -10,6 +10,23 @@ window.StudyCloudSync = (function () {
   const dataByWid = new Map();
   const prevByWid = new Map();
   let syncQueue = Promise.resolve();
+  let socketsBound = false;
+  let lastPullAtMs = 0;
+  let lastStatus = 'Saved';
+
+  function getDeviceId() {
+    try {
+      let id = localStorage.getItem('studyos.deviceId');
+      if (!id) {
+        id = 'dev_' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-5);
+        localStorage.setItem('studyos.deviceId', id);
+      }
+      return id;
+    } catch (_) {
+      return 'dev_mem_' + Date.now().toString(36);
+    }
+  }
+  const DEVICE_ID = getDeviceId();
 
   function clone(v) {
     try { return structuredClone(v); } catch (_) { return JSON.parse(JSON.stringify(v)); }
@@ -135,15 +152,38 @@ window.StudyCloudSync = (function () {
   }
 
   function setStatus(status) {
+    lastStatus = status;
     const pill = document.getElementById('sync-status-pill');
     if (!pill) return;
     pill.textContent = status;
-    pill.className = 'badge hide-xs ' + (
+    pill.style.cursor = status.startsWith('Sync failed') ? 'pointer' : 'default';
+    pill.title = status.startsWith('Sync failed') ? 'Tap to retry syncing with cloud' : 'Cloud sync status';
+    pill.className = 'badge ' + (
       status === 'Saved' || status === 'Cloud DB' ? 'badge-ok'
-        : status === 'Saving' ? 'badge-accent'
+        : status === 'Saving' || status === 'Syncing…' ? 'badge-accent'
         : status === 'Offline' || status === 'Pending sync' ? 'badge-warn'
         : 'badge-bad'
     );
+  }
+
+  async function pullFromCloud(force = false) {
+    if (!active || !index?.activeId) return null;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setStatus('Offline');
+      return null;
+    }
+    const now = Date.now();
+    if (!force && now - lastPullAtMs < 2500) return null;
+    lastPullAtMs = now;
+    try {
+      setStatus('Syncing…');
+      const mapped = await refreshWorkspace(index.activeId, true);
+      setStatus('Saved');
+      return mapped;
+    } catch (err) {
+      setStatus('Sync failed — Retry');
+      return null;
+    }
   }
 
   async function refreshWorkspace(wid, rerender = true) {
@@ -229,6 +269,7 @@ window.StudyCloudSync = (function () {
       if (!prevSes.has(s.id)) {
         const payload = {
           clientId: `ui:${s.id}`,
+          deviceId: DEVICE_ID,
           subjectId: s.subjectId || null,
           chapterName: s.chapter || '',
           localDate: s.date,
@@ -371,15 +412,55 @@ window.StudyCloudSync = (function () {
 
   function queueSave(wid, nextData) {
     if (!active || !wid) return;
-    const prev = prevByWid.get(wid);
     const snapNext = clone(nextData);
     dataByWid.set(wid, snapNext);
     syncQueue = syncQueue
-      .then(() => diffAndSync(wid, prev, snapNext))
+      .then(() => {
+        // Read latest prev INSIDE the queue so rapid sequential edits never diff against stale data
+        const latestPrev = prevByWid.get(wid);
+        return diffAndSync(wid, latestPrev, snapNext);
+      })
       .catch((err) => {
-        setStatus('Sync failed');
+        setStatus('Sync failed — Retry');
         window.StudySession?.toast?.(`Cloud sync failed: ${err.message}`, true);
       });
+  }
+
+  function bindCrossDeviceSync() {
+    if (socketsBound) return;
+    socketsBound = true;
+
+    const rt = window.StudyRealtime;
+    if (rt && typeof rt.on === 'function') {
+      const handleRemoteUpdate = (p) => {
+        if (!active || !index?.activeId) return;
+        if (p?.sourceDeviceId && p.sourceDeviceId === DEVICE_ID) return; // ignore our own echo
+        if (p?.workspaceId && p.workspaceId !== index.activeId) return;
+        pullFromCloud(true);
+      };
+      rt.on('sync:sessions_updated', handleRemoteUpdate);
+      rt.on('workspace:updated', handleRemoteUpdate);
+      rt.on('connect', () => { if (active) pullFromCloud(false); });
+      rt.on('reconnect', () => { if (active) pullFromCloud(true); });
+    }
+
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && active) pullFromCloud(false);
+    });
+    window.addEventListener('focus', () => {
+      if (active) pullFromCloud(false);
+    });
+    window.addEventListener('pageshow', () => {
+      if (active) pullFromCloud(false);
+    });
+    window.addEventListener('online', () => {
+      if (active) pullFromCloud(true);
+    });
+    document.addEventListener('click', (e) => {
+      if (e.target?.id === 'sync-status-pill' && lastStatus.startsWith('Sync failed')) {
+        pullFromCloud(true);
+      }
+    });
   }
 
   async function hydrateAccount(user, preferredWid) {
@@ -393,6 +474,8 @@ window.StudyCloudSync = (function () {
       return;
     }
 
+    bindCrossDeviceSync();
+
     // Clear previous user's in-memory state immediately so accounts never mix
     if (currentUserId !== user.id) {
       dataByWid.clear();
@@ -400,7 +483,7 @@ window.StudyCloudSync = (function () {
     }
     currentUserId = user.id;
     active = true;
-    setStatus('Saving');
+    setStatus('Syncing…');
 
     try {
       const wsRes = await api.workspaces();
@@ -427,7 +510,7 @@ window.StudyCloudSync = (function () {
       window.StudyApp?.setCloudMode?.(true, index, mapped);
       setStatus('Saved');
     } catch (err) {
-      setStatus('Sync failed');
+      setStatus('Sync failed — Retry');
       window.StudySession?.toast?.(`Failed to load cloud data: ${err.message}`, true);
     }
   }
@@ -439,7 +522,9 @@ window.StudyCloudSync = (function () {
 
   return {
     isActive: () => active,
+    getDeviceId: () => DEVICE_ID,
     getIndex: () => index,
+    pullFromCloud,
     loadWorkspace: async (wid) => {
       if (!active) return null;
       index.activeId = wid;

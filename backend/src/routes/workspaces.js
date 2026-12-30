@@ -7,6 +7,7 @@ const { validateBody, asyncHandler } = require('../middleware/validate');
 const { createWorkspaceFromTrack } = require('../services/workspaceService');
 const { previewImport, executeImport } = require('../services/migrationService');
 const { badRequest } = require('../utils/errors');
+const { emitWorkspaceSync } = require('../services/activeTimerService');
 
 const router = express.Router();
 
@@ -99,6 +100,11 @@ router.patch('/workspaces/:workspaceId', requireWorkspace, validateBody(patchSch
     where: { id: req.workspace.id },
     data: req.body
   });
+  emitWorkspaceSync(req.app.get('io'), req.user.id, {
+    workspaceId: req.workspace.id,
+    sourceDeviceId: req.headers['x-studyos-device-id'] || null,
+    reason: 'workspace_updated'
+  });
   res.json({ workspace });
 }));
 
@@ -116,6 +122,11 @@ router.put('/workspaces/:workspaceId/focus-settings', requireWorkspace, validate
     where: { workspaceId: req.workspace.id },
     update: req.body,
     create: { workspaceId: req.workspace.id, ...req.body }
+  });
+  emitWorkspaceSync(req.app.get('io'), req.user.id, {
+    workspaceId: req.workspace.id,
+    sourceDeviceId: req.headers['x-studyos-device-id'] || null,
+    reason: 'focus_settings_updated'
   });
   res.json({ focusSettings });
 }));
