@@ -1,6 +1,9 @@
 // Unified StudyOS Focus Blocker Frontend Controller (Web + Capacitor Android APK + MV3 Extension + Backend Sync)
 (function () {
   const LOCAL_KEY = 'studyos.focusBlocker.v1';
+  // Paste your published Chrome Web Store URL here later to auto-switch the CTA to "Add to Chrome"
+  const CHROME_WEB_STORE_URL = '';
+  const EXTENSION_DOWNLOAD_URL = '/api/focus/extension/download';
 
   const DEFAULT_CFG = {
     enabled: false,
@@ -185,7 +188,10 @@
     const active = Boolean(on && S.active);
     const label = active ? 'Blocker ACTIVE' : (on ? 'Blocker ON' : 'Blocker Setup');
     const cls = active ? 'btn-primary' : '';
-    return `<button type="button" class="btn btn-sm ${cls}" data-action="open-settings-tab" data-tab="blocker" title="Configure Focus Blocker">${esc(label)}</button>`;
+    const extPill = (!isNativeApk() && !S.extDetected)
+      ? ` <a class="btn btn-sm fb-desktop-only" href="${esc(CHROME_WEB_STORE_URL || EXTENSION_DOWNLOAD_URL)}" ${CHROME_WEB_STORE_URL ? 'target="_blank" rel="noopener"' : 'download="studyos-focus-blocker.zip"'} title="Download StudyOS Focus Blocker Extension">${CHROME_WEB_STORE_URL ? 'Add Extension' : '⬇ Extension'}</a>`
+      : '';
+    return `<button type="button" class="btn btn-sm ${cls}" data-action="open-settings-tab" data-tab="blocker" title="Configure Focus Blocker">${esc(label)}</button>${extPill}`;
   }
 
   function renderSettingsPaneHtml() {
@@ -285,14 +291,43 @@
               }).join('') : `<div class="item-meta" style="padding:12px">No matching apps found.</div>`}
           </div>
         </div>` : `
+        <div class="card fb-desktop-only">
+          <div class="card-header" style="flex-wrap:wrap;gap:10px">
+            <div>
+              <h3 class="card-title">Desktop Website Blocker Extension</h3>
+              <p class="card-subtitle">Works on Chrome, Brave, Edge &amp; Arc — blocks distracting websites automatically while your Focus Timer runs.</p>
+            </div>
+            <span class="badge ${S.extDetected ? 'badge-ok' : 'badge-warn'}">${S.extDetected ? '✓ Extension Connected' : 'Not installed yet'}</span>
+          </div>
+          <div class="row-wrap" style="gap:10px;margin:10px 0 14px">
+            ${CHROME_WEB_STORE_URL
+              ? `<a class="btn btn-primary" href="${esc(CHROME_WEB_STORE_URL)}" target="_blank" rel="noopener">Add to Chrome</a>
+                 <a class="btn btn-sm" href="${esc(EXTENSION_DOWNLOAD_URL)}" download="studyos-focus-blocker.zip">Download .zip</a>`
+              : `<a class="btn btn-primary" href="${esc(EXTENSION_DOWNLOAD_URL)}" download="studyos-focus-blocker.zip">⬇ Download Extension (.zip)</a>`}
+            <span style="font-size:12px;color:var(--text-muted)">Manifest V3 · ~16 KB · Never blocks StudyOS</span>
+          </div>
+          <details ${S.extDetected ? '' : 'open'} style="background:var(--surface-2,rgba(128,128,128,.07));border:1px solid var(--border);border-radius:10px;padding:10px 14px">
+            <summary style="cursor:pointer;font-weight:600;font-size:13px">${S.extDetected ? 'Show 4-Step Install Guide' : '4-Step Install Guide (takes ~30 seconds)'}</summary>
+            <ol style="margin:10px 0 4px;padding-left:20px;font-size:13px;line-height:1.65;color:var(--text)">
+              <li><strong>Extract</strong> the downloaded <code>studyos-focus-blocker.zip</code> file.</li>
+              <li>
+                Open your browser's Extensions page (copy &amp; paste into address bar):
+                <div class="row-wrap" style="gap:6px;margin-top:6px">
+                  <button type="button" class="btn btn-sm" data-blocker="copy-ext-url" data-url="chrome://extensions">Copy <code>chrome://extensions</code></button>
+                  <button type="button" class="btn btn-sm" data-blocker="copy-ext-url" data-url="brave://extensions">Copy <code>brave://extensions</code></button>
+                  <button type="button" class="btn btn-sm" data-blocker="copy-ext-url" data-url="edge://extensions">Copy <code>edge://extensions</code></button>
+                </div>
+              </li>
+              <li>Turn ON <strong>Developer mode</strong> (toggle in the top-right corner).</li>
+              <li>Click <strong>Load unpacked</strong>, select the extracted <code>studyos-focus-blocker</code> folder, then refresh StudyOS.</li>
+            </ol>
+          </details>
+        </div>
+
         <div class="card">
-          <h3 class="card-title" style="margin-bottom:6px">Android App Blocker &amp; PC Browser Extension</h3>
+          <h3 class="card-title" style="margin-bottom:6px">Android App Blocker</h3>
           <p class="card-subtitle" style="margin-bottom:10px">
-            <strong>Android Phone / Tablet:</strong> App blocking activates automatically inside <code>StudyOS-Android.apk</code> (Accessibility Service picker appears right here when opened in the app).
-          </p>
-          <p class="card-subtitle" style="margin-bottom:10px">
-            <strong>PC / Laptop Browser (Chrome / Edge):</strong> Load the <code>browser-extension/</code> folder from the StudyOS repo via <code>chrome://extensions → Developer mode → Load unpacked</code>.
-            ${S.extDetected ? '<span class="badge badge-ok" style="margin-left:6px">Extension Connected</span>' : ''}
+            App blocking activates automatically inside <code>StudyOS-Android.apk</code> (the Accessibility Service &amp; installed-app picker appear right here when opened inside the Android app).
           </p>
           <h4 style="margin:14px 0 6px;font-size:13px">Future Windows Desktop Apps (Synced List)</h4>
           <form id="blocker-add-desktop-form" class="row" style="gap:8px;margin-bottom:10px">
@@ -363,6 +398,17 @@
     if (act === 'refresh-native') {
       await refreshNativeState();
       return rerenderIfOpen();
+    }
+    if (act === 'copy-ext-url') {
+      const url = String(el.dataset.url || 'chrome://extensions');
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(url)
+          .then(() => toast(`Copied ${url} — paste it in your address bar`))
+          .catch(() => toast(`Paste ${url} in your browser address bar`));
+      } else {
+        toast(`Paste ${url} in your browser address bar`);
+      }
+      return;
     }
   });
 

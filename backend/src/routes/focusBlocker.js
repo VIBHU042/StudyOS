@@ -1,3 +1,5 @@
+const fs = require('fs');
+const path = require('path');
 const express = require('express');
 const { getPrisma } = require('../db/prisma');
 const { requireAuth } = require('../middleware/auth');
@@ -6,6 +8,18 @@ const blockerService = require('../services/focusBlockerService');
 const activeTimerService = require('../services/activeTimerService');
 
 const router = express.Router();
+const EXTENSION_ZIP_PATH = path.resolve(__dirname, '../../../frontend/downloads/studyos-focus-blocker.zip');
+
+// Public download for the StudyOS Focus Blocker MV3 browser extension (.zip)
+router.get('/focus/extension/download', (_req, res) => {
+  if (!fs.existsSync(EXTENSION_ZIP_PATH)) {
+    return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Extension package is not available yet.' } });
+  }
+  res.setHeader('Content-Type', 'application/zip');
+  res.setHeader('Content-Disposition', 'attachment; filename="studyos-focus-blocker.zip"');
+  res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+  res.sendFile(EXTENSION_ZIP_PATH);
+});
 
 router.get('/focus/blocker', requireAuth, asyncHandler(async (req, res) => {
   const blocker = await blockerService.getBlockerConfig(getPrisma(), req.user.id);

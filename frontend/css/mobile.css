@@ -331,6 +331,11 @@ body.focus-fullscreen .mobile-bottom-nav {
     width: 52px;
     height: 52px;
   }
+
+  /* Hide desktop browser extension download prompt on mobile phones */
+  .fb-desktop-only {
+    display: none !important;
+  }
 }
 
 /* Very small phones (<= 380px) */
