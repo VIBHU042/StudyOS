@@ -6,6 +6,7 @@ const { requireAuth } = require('../middleware/auth');
 const { asyncHandler } = require('../middleware/validate');
 const blockerService = require('../services/focusBlockerService');
 const activeTimerService = require('../services/activeTimerService');
+const onboardingService = require('../services/focusOnboardingService');
 
 const router = express.Router();
 const EXTENSION_ZIP_PATH = path.resolve(__dirname, '../../../frontend/downloads/studyos-focus-blocker.zip');
@@ -83,6 +84,29 @@ router.put('/focus/timer', requireAuth, asyncHandler(async (req, res) => {
   const io = req.app.get('io');
   activeTimerService.emitFocusTimerSync(io, req.user.id, timer, serverNow);
   res.json({ timer, serverNow });
+}));
+
+// Screen Time Reality Check ("Guilt Trap") Onboarding — zero breaking Prisma migrations
+router.get('/focus/onboarding', requireAuth, asyncHandler(async (req, res) => {
+  const result = await onboardingService.getFocusOnboarding(getPrisma(), req.user.id);
+  res.json(result);
+}));
+
+router.put('/focus/onboarding', requireAuth, asyncHandler(async (req, res) => {
+  const prisma = getPrisma();
+  const result = await onboardingService.saveFocusOnboarding(prisma, req.user.id, req.body || {});
+  if (result.blockerUpdated) {
+    const io = req.app.get('io');
+    if (io) {
+      const blocker = await blockerService.getBlockerConfig(prisma, req.user.id);
+      io.to(`user:${req.user.id}`).emit('blocker:updated', {
+        blocker,
+        active: Boolean(blocker.enabled && blocker.activeFocusUntil && new Date(blocker.activeFocusUntil).getTime() > Date.now()),
+        serverNow: new Date().toISOString()
+      });
+    }
+  }
+  res.json(result);
 }));
 
 module.exports = router;
