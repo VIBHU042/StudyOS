@@ -141,6 +141,7 @@
   function start(force = false) {
     if (!force && isCompleted()) return;
     if (document.body.classList.contains('auth-locked')) return;
+    if (window.StudyFocusOnboarding?.isMandatoryOpen?.()) return;
     idx = 0;
     active = true;
     renderStep();
@@ -168,15 +169,15 @@
     if (active) renderStep();
   });
 
-  // Auto-launch once for brand-new users (after auth succeeds, never blocking login modal)
+  // Auto-launch once for brand-new users (after auth succeeds, never blocking login modal or mandatory Reality Check)
   window.addEventListener('studyos:auth', (e) => {
     const d = e.detail || {};
     if (d.user && !isCompleted()) {
       setTimeout(() => {
-        if (!active && !document.body.classList.contains('auth-locked')) {
+        if (!active && !document.body.classList.contains('auth-locked') && !window.StudyFocusOnboarding?.isMandatoryOpen?.()) {
           start(false);
         }
-      }, 900);
+      }, 1200);
     }
   });
 

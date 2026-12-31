@@ -1886,7 +1886,7 @@ button.ux-pill-stat:hover {
 #focus-onboarding-root {
   position: fixed;
   inset: 0;
-  z-index: 9800;
+  z-index: 10200;
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.24s cubic-bezier(0.22, 1, 0.36, 1);

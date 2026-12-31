@@ -1,5 +1,5 @@
 // StudyOS Service Worker — network-first for HTML/JS/CSS/API/auth/realtime, cache fallback when offline
-const CACHE_NAME = 'studyos-v4.11-reality-check';
+const CACHE_NAME = 'studyos-v4.11.1-mandatory-reality-check';
 const CORE_ASSETS = [
   '/manifest.webmanifest',
   '/assets/icon-192.png',

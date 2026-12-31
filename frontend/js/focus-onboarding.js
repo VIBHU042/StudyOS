@@ -1,8 +1,10 @@
 // Regain-inspired animated "Screen Time Reality Check (Guilt Trap)" onboarding flow for StudyOS v4
+// 100% MANDATORY for all already logged-in users until properly completed once per account (version 2).
 // 60fps GPU-only animations (transform + opacity with cubic-bezier(0.22, 1, 0.36, 1)).
-// Persisted per account in PostgreSQL via PUT /api/focus/onboarding (UserSettings.notificationsJson.focusOnboarding).
+// Persisted permanently per account in PostgreSQL via PUT /api/focus/onboarding.
 window.StudyFocusOnboarding = (function () {
-  const SEEN_KEY = 'studyos.focusOnboarding.seen';
+  const LEGACY_SEEN_KEY = 'studyos.focusOnboarding.seen';
+  const DONE_KEY_PREFIX = 'studyos.focusOnboardingDone.v2.';
   const PENDING_KEY = 'studyos.focusOnboarding.pending';
   const TOTAL_STEPS = 6;
 
@@ -15,7 +17,7 @@ window.StudyFocusOnboarding = (function () {
     { id: 'gaming', label: 'Gaming', icon: '🎮' },
     { id: 'netflix', label: 'Netflix / OTT', icon: '🍿' },
     { id: 'snapchat', label: 'Snapchat', icon: '👻' },
-    { id: 'whatsapp', label: 'WhatsApp', icon: '💭' }
+    { id: 'none', label: 'None of these', icon: '✅' }
   ];
 
   const TRIGGERS = [
@@ -30,6 +32,7 @@ window.StudyFocusOnboarding = (function () {
 
   const S = {
     open: false,
+    mode: 'logged-out', // 'logged-in' (mandatory, zero skip) | 'logged-out' (escape to Sign in)
     step: 1,
     dir: 1,
     dailyScreenHours: 5,
@@ -38,11 +41,14 @@ window.StudyFocusOnboarding = (function () {
     targetExam: 'JEE Main / Adv',
     dailyStudyGoalHours: 6,
     applyToBlocker: true,
-    saving: false
+    saving: false,
+    error: ''
   };
 
   let rootEl = null;
-  let checkedServerForUser = null;
+  let checking = false;
+  let confirmedDoneUserId = null;
+  let prevBodyOverflow = '';
 
   function esc(str) {
     return String(str == null ? '' : str)
@@ -50,8 +56,37 @@ window.StudyFocusOnboarding = (function () {
       .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
 
+  function currentUser() {
+    return window.StudySession?.getUser?.() || null;
+  }
+
   function isLoggedIn() {
-    return Boolean(window.StudySession?.getUser?.());
+    const u = currentUser();
+    if (u && u.id) return true;
+    const appVisible = document.getElementById('app') && !document.body.classList.contains('auth-locked');
+    return Boolean(appVisible && window.StudyAPI?.getToken?.());
+  }
+
+  function doneKey(userId) {
+    return DONE_KEY_PREFIX + String(userId || 'anon');
+  }
+
+  function isLocallyDoneV2(userId) {
+    if (!userId) return false;
+    try { return localStorage.getItem(doneKey(userId)) === '1'; } catch (_) { return false; }
+  }
+
+  function markLocallyDoneV2(userId) {
+    if (!userId) return;
+    try {
+      localStorage.setItem(doneKey(userId), '1');
+      localStorage.removeItem(LEGACY_SEEN_KEY);
+      localStorage.removeItem(PENDING_KEY);
+    } catch (_) {}
+  }
+
+  function isMandatoryOpen() {
+    return Boolean(S.open && S.mode === 'logged-in');
   }
 
   function moodForHours(h) {
@@ -70,16 +105,15 @@ window.StudyFocusOnboarding = (function () {
     return { lostHoursPerYear, lostDaysPerYear, yearsLostInLife, reclaimHoursPerYear };
   }
 
-  function animateCount(el, target, decimals = 0, suffix = '') {
+  function animateCount(el, target, decimals = 0) {
     if (!el) return;
     const start = performance.now();
     const duration = 900;
     const tick = (now) => {
       const t = Math.min(1, (now - start) / duration);
-      // Ease-out cubic
       const eased = 1 - Math.pow(1 - t, 3);
       const val = target * eased;
-      el.textContent = (decimals > 0 ? val.toFixed(decimals) : Math.round(val).toLocaleString()) + suffix;
+      el.textContent = decimals > 0 ? val.toFixed(decimals) : Math.round(val).toLocaleString();
       if (t < 1) requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
@@ -94,33 +128,52 @@ window.StudyFocusOnboarding = (function () {
     return rootEl;
   }
 
-  function close() {
+  function lockScroll() {
+    prevBodyOverflow = document.body.style.overflow || '';
+    document.body.style.overflow = 'hidden';
+    document.body.dataset.mandatoryOnboarding = S.mode === 'logged-in' ? '1' : '0';
+  }
+
+  function unlockScroll() {
+    document.body.style.overflow = prevBodyOverflow || '';
+    delete document.body.dataset.mandatoryOnboarding;
+  }
+
+  function closeInternal() {
     S.open = false;
-    try { localStorage.setItem(SEEN_KEY, '1'); } catch (_) {}
+    S.error = '';
+    unlockScroll();
     if (rootEl) {
       rootEl.classList.remove('fo-visible');
       setTimeout(() => { if (!S.open && rootEl) rootEl.innerHTML = ''; }, 240);
     }
   }
 
-  function open(startStep = 1) {
+  function open(startStep = 1, modeOverride = null) {
+    S.mode = modeOverride || (isLoggedIn() ? 'logged-in' : 'logged-out');
     S.open = true;
     S.step = startStep;
     S.dir = 1;
+    S.error = '';
     const root = ensureRoot();
+    lockScroll();
+    if (S.mode === 'logged-in') {
+      try { window.history.pushState({ foLock: true }, '', window.location.href); } catch (_) {}
+    }
     render();
     requestAnimationFrame(() => root.classList.add('fo-visible'));
   }
 
   function buildStepHtml() {
-    const loggedIn = isLoggedIn();
+    const mandatory = S.mode === 'logged-in';
+
     if (S.step === 1) {
       return `
         <div class="fo-center">
           <div class="fo-orb" aria-hidden="true"><div class="fo-orb-core"></div></div>
           <div class="fo-eyebrow">StudyOS · 60-Second Reality Check</div>
           <h1 class="fo-h1">Before you start studying…<br>let's see where your time actually goes.</h1>
-          <p class="fo-sub">Most aspirants lose 30+ full days every year to "just 5 minutes" of scrolling. Take a quick honest check.</p>
+          <p class="fo-sub">Most aspirants lose 30+ full days every year to "just 5 minutes" of scrolling. Complete this quick one-time check to unlock your plan.</p>
           <button type="button" class="fo-cta" data-fo="next">Let's check →</button>
         </div>`;
     }
@@ -163,6 +216,7 @@ window.StudyFocusOnboarding = (function () {
               </button>`;
             }).join('')}
           </div>
+          ${S.error ? `<div style="color:#fca5a5;font-size:12.5px;font-weight:600">${esc(S.error)}</div>` : ''}
           <button type="button" class="fo-cta" data-fo="next">Next →</button>
         </div>`;
     }
@@ -187,7 +241,6 @@ window.StudyFocusOnboarding = (function () {
     }
 
     if (S.step === 5) {
-      const impact = computeImpact(S.dailyScreenHours);
       return `
         <div class="fo-step-body fo-reveal">
           <div class="fo-eyebrow" style="color:#f87171">Your Reality Check</div>
@@ -221,7 +274,7 @@ window.StudyFocusOnboarding = (function () {
         </div>`;
     }
 
-    // Step 6: Commitment & Focus Shield Opt-In
+    const shieldCount = S.topDistractions.filter(x => x !== 'none').length;
     return `
       <div class="fo-step-body">
         <div class="fo-eyebrow" style="color:#34d399">Step 6 of ${TOTAL_STEPS} · Commitment</div>
@@ -237,12 +290,13 @@ window.StudyFocusOnboarding = (function () {
         <button type="button" class="fo-toggle-card ${S.applyToBlocker ? 'active' : ''}" data-fo="toggle-shield">
           <div>
             <div class="fo-toggle-title">Shield my selected distractions during Focus</div>
-            <div class="fo-toggle-sub">Auto-blocks ${S.topDistractions.length} selected app${S.topDistractions.length === 1 ? '' : 's'}/site${S.topDistractions.length === 1 ? '' : 's'} whenever your StudyOS timer runs.</div>
+            <div class="fo-toggle-sub">${shieldCount ? `Auto-blocks ${shieldCount} selected app${shieldCount === 1 ? '' : 's'}/site${shieldCount === 1 ? '' : 's'} whenever your StudyOS timer runs.` : 'Turns on Focus Shield with your blocked websites list.'}</div>
           </div>
           <span class="fo-toggle-badge">${S.applyToBlocker ? 'ON' : 'OFF'}</span>
         </button>
+        ${S.error ? `<div style="color:#fca5a5;font-size:12.5px;font-weight:600">${esc(S.error)}</div>` : ''}
         <button type="button" class="fo-cta fo-cta-ok" data-fo="finish" ${S.saving ? 'disabled' : ''}>
-          ${S.saving ? 'Locking in…' : (loggedIn ? 'Lock In My Goal →' : 'Lock In & Create Account →')}
+          ${S.saving ? 'Locking in…' : (mandatory ? 'Lock In My Plan & Enter StudyOS →' : 'Lock In & Create Account →')}
         </button>
       </div>`;
   }
@@ -250,20 +304,20 @@ window.StudyFocusOnboarding = (function () {
   function render() {
     const root = ensureRoot();
     const pct = Math.round((S.step / TOTAL_STEPS) * 100);
-    const loggedIn = isLoggedIn();
+    const mandatory = S.mode === 'logged-in';
     const dirClass = S.dir >= 0 ? 'fo-enter-right' : 'fo-enter-left';
 
     root.innerHTML = `
-      <div class="fo-overlay" role="dialog" aria-modal="true" aria-label="Screen Time Reality Check">
+      <div class="fo-overlay" role="dialog" aria-modal="true" aria-label="Screen Time Reality Check" data-mandatory="${mandatory ? '1' : '0'}">
         <div class="fo-topbar">
           <div class="fo-top-left">
             ${S.step > 1 ? `<button type="button" class="fo-icon-btn" data-fo="back" aria-label="Back">← Back</button>` : `<span class="fo-brand">StudyOS</span>`}
           </div>
           <div class="fo-progress"><span style="width:${pct}%"></span></div>
           <div class="fo-top-right">
-            ${loggedIn
-              ? `<button type="button" class="fo-skip-btn" data-fo="skip">Skip</button>`
-              : `<button type="button" class="fo-skip-btn" data-fo="skip">Already have an account? Sign in</button>`}
+            ${mandatory
+              ? `<span style="font-size:11px;font-weight:700;color:rgba(248,250,252,.5);white-space:nowrap">One-time check</span>`
+              : `<button type="button" class="fo-skip-btn" data-fo="signin-escape">Already have an account? Sign in</button>`}
           </div>
         </div>
         <div class="fo-stage">
@@ -273,7 +327,6 @@ window.StudyFocusOnboarding = (function () {
         </div>
       </div>`;
 
-    // Bind live sliders without re-rendering whole DOM for buttery 60fps
     const hrsSlider = document.getElementById('fo-hrs-slider');
     if (hrsSlider) {
       hrsSlider.addEventListener('input', () => {
@@ -298,7 +351,6 @@ window.StudyFocusOnboarding = (function () {
       });
     }
 
-    // Trigger dramatic count-up on Step 5 reveal
     if (S.step === 5) {
       const impact = computeImpact(S.dailyScreenHours);
       animateCount(document.getElementById('fo-cnt-hrs'), impact.lostHoursPerYear, 0);
@@ -308,23 +360,29 @@ window.StudyFocusOnboarding = (function () {
     }
   }
 
-  async function saveToServer(payload) {
+  async function saveToServer(payload, userId) {
     if (!window.StudyAPI?.saveFocusOnboarding) return null;
-    try {
-      const res = await window.StudyAPI.saveFocusOnboarding(payload);
-      try { localStorage.removeItem(PENDING_KEY); localStorage.setItem(SEEN_KEY, '1'); } catch (_) {}
-      if (res?.blockerUpdated && window.StudyFocusBlocker?.loadFromServer) {
+    const res = await window.StudyAPI.saveFocusOnboarding(payload);
+    if (res && res.completed && !res.mandatory) {
+      confirmedDoneUserId = userId || confirmedDoneUserId;
+      markLocallyDoneV2(userId);
+      if (res.blockerUpdated && window.StudyFocusBlocker?.loadFromServer) {
         window.StudyFocusBlocker.loadFromServer();
       }
       return res;
-    } catch (_) {
-      return null;
     }
+    throw new Error('Could not save your Reality Check. Please try again.');
   }
 
   async function finishFlow() {
     if (S.saving) return;
-    S.saving = true;
+    S.error = '';
+    if (!S.topDistractions.length) {
+      S.error = 'Go back to Step 3 and select at least one option.';
+      render();
+      return;
+    }
+
     const payload = {
       dailyScreenHours: S.dailyScreenHours,
       topDistractions: [...S.topDistractions],
@@ -334,64 +392,109 @@ window.StudyFocusOnboarding = (function () {
       applyToBlocker: Boolean(S.applyToBlocker)
     };
 
-    try { localStorage.setItem(SEEN_KEY, '1'); } catch (_) {}
-
-    if (isLoggedIn()) {
+    if (S.mode === 'logged-in' || isLoggedIn()) {
+      S.saving = true;
       render();
-      await saveToServer(payload);
-      S.saving = false;
-      close();
-      if (window.StudyApp?.toast) {
-        window.StudyApp.toast(`Goal locked in: ${S.dailyStudyGoalHours}h/day · Focus Shield ${S.applyToBlocker ? 'ON' : 'ready'}`, 'ok');
+      try {
+        const uid = currentUser()?.id || null;
+        await saveToServer(payload, uid);
+        S.saving = false;
+        closeInternal();
+        if (window.StudyApp?.toast) {
+          window.StudyApp.toast("✓ Plan locked in — let's reclaim your time!", 'ok');
+        }
+      } catch (err) {
+        S.saving = false;
+        S.error = err?.message || 'Connection issue — please tap again to lock in your plan.';
+        render();
       }
     } else {
+      // Logged-out visitor finishing before signup/login: store pending answers, NEVER mark account done yet
       try { localStorage.setItem(PENDING_KEY, JSON.stringify(payload)); } catch (_) {}
-      S.saving = false;
-      close();
+      closeInternal();
     }
   }
 
-  async function checkOnAuth() {
-    const user = window.StudySession?.getUser?.();
-    if (!user || checkedServerForUser === user.id) return;
-    checkedServerForUser = user.id;
-
-    // If user finished the quiz while logged out, sync those pending answers straight to PostgreSQL!
-    let pending = null;
-    try {
-      const raw = localStorage.getItem(PENDING_KEY);
-      if (raw) pending = JSON.parse(raw);
-    } catch (_) {}
-    if (pending) {
-      await saveToServer(pending);
-      return;
-    }
-
-    // Otherwise check PostgreSQL so logged-in users see it EXACTLY once across all devices
+  async function checkAndShowMandatoryOnboarding() {
+    if (checking || S.open) return;
+    const user = currentUser();
+    const uid = user?.id || null;
+    if (!isLoggedIn()) return;
+    if (uid && (confirmedDoneUserId === uid || isLocallyDoneV2(uid))) return;
     if (!window.StudyAPI?.getFocusOnboarding) return;
+
+    checking = true;
     try {
-      const res = await window.StudyAPI.getFocusOnboarding();
-      if (res && !res.completed) {
-        setTimeout(() => { if (!S.open) open(1); }, 450);
-      } else if (res?.completed) {
-        try { localStorage.setItem(SEEN_KEY, '1'); } catch (_) {}
+      // Clear legacy v1 skip/seen cache so every existing user completes mandatory v2 once
+      try { localStorage.removeItem(LEGACY_SEEN_KEY); } catch (_) {}
+
+      // If user completed the flow right before signing up/in, sync pending answers straight to PostgreSQL
+      let pending = null;
+      try {
+        const raw = localStorage.getItem(PENDING_KEY);
+        if (raw) pending = JSON.parse(raw);
+      } catch (_) {}
+      if (pending && pending.dailyScreenHours && pending.topDistractions?.length) {
+        try {
+          await saveToServer(pending, uid);
+          return;
+        } catch (_) {}
       }
-    } catch (_) {}
+
+      const res = await window.StudyAPI.getFocusOnboarding();
+      if (res && res.completed && res.mandatory === false) {
+        confirmedDoneUserId = uid;
+        markLocallyDoneV2(uid);
+      } else {
+        open(1, 'logged-in');
+      }
+    } catch (_) {
+      // On temporary offline/error, do not falsely mark completed — retry on next wake-up
+    } finally {
+      checking = false;
+    }
   }
+
+  // Block Escape dismissal while mandatory logged-in flow is open
+  document.addEventListener('keydown', (e) => {
+    if (isMandatoryOpen() && e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  }, true);
+
+  // Block browser Back navigation bypass while mandatory logged-in flow is open
+  window.addEventListener('popstate', () => {
+    if (isMandatoryOpen()) {
+      try { window.history.pushState({ foLock: true }, '', window.location.href); } catch (_) {}
+    }
+  });
 
   document.addEventListener('click', (e) => {
     const el = e.target.closest('[data-fo]');
     if (!el) return;
     const act = el.dataset.fo;
     if (act === 'next') {
+      S.error = '';
+      if (S.step === 3 && !S.topDistractions.length) {
+        S.error = 'Select at least one option (or "None of these") to continue.';
+        render();
+        return;
+      }
       if (S.step < TOTAL_STEPS) { S.dir = 1; S.step++; render(); }
       return;
     }
     if (act === 'back') {
+      S.error = '';
       if (S.step > 1) { S.dir = -1; S.step--; render(); }
       return;
     }
-    if (act === 'skip') { close(); return; }
+    // Only exists in logged-out mode so returning users can reach Sign in
+    if (act === 'signin-escape' && S.mode === 'logged-out') {
+      try { localStorage.setItem(LEGACY_SEEN_KEY, '1'); } catch (_) {}
+      closeInternal();
+      return;
+    }
     if (act === 'set-hours') {
       S.dailyScreenHours = Number(el.dataset.val) || 5;
       render();
@@ -399,9 +502,15 @@ window.StudyFocusOnboarding = (function () {
     }
     if (act === 'toggle-dist') {
       const id = el.dataset.id;
-      const idx = S.topDistractions.indexOf(id);
-      if (idx >= 0) S.topDistractions.splice(idx, 1);
-      else S.topDistractions.push(id);
+      if (id === 'none') {
+        S.topDistractions = ['none'];
+      } else {
+        S.topDistractions = S.topDistractions.filter(x => x !== 'none');
+        const idx = S.topDistractions.indexOf(id);
+        if (idx >= 0) S.topDistractions.splice(idx, 1);
+        else S.topDistractions.push(id);
+      }
+      S.error = '';
       render();
       return;
     }
@@ -425,21 +534,39 @@ window.StudyFocusOnboarding = (function () {
 
   window.addEventListener('studyos:auth', (e) => {
     if (e.detail?.authenticated) {
-      checkOnAuth();
+      checkAndShowMandatoryOnboarding();
     } else {
-      checkedServerForUser = null;
+      confirmedDoneUserId = null;
       let seen = false;
-      try { seen = localStorage.getItem(SEEN_KEY) === '1'; } catch (_) {}
+      try { seen = localStorage.getItem(LEGACY_SEEN_KEY) === '1'; } catch (_) {}
       if (!seen && !S.open) {
-        setTimeout(() => { if (!isLoggedIn() && !S.open) open(1); }, 350);
+        setTimeout(() => { if (!isLoggedIn() && !S.open) open(1, 'logged-out'); }, 350);
       }
     }
   });
 
+  // Wake-up check for Android APK & already-open browser tabs without full reload
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && isLoggedIn()) {
+      checkAndShowMandatoryOnboarding();
+    }
+  });
+
+  // Race-condition-proof boot check (handles studyos:auth firing before script load)
+  setTimeout(() => {
+    if (isLoggedIn()) {
+      checkAndShowMandatoryOnboarding();
+    } else {
+      let seen = false;
+      try { seen = localStorage.getItem(LEGACY_SEEN_KEY) === '1'; } catch (_) {}
+      if (!seen && !S.open) open(1, 'logged-out');
+    }
+  }, 300);
+
   return {
     open,
-    close,
-    checkOnAuth,
+    isMandatoryOpen,
+    checkAndShowMandatoryOnboarding,
     computeImpact
   };
 })();

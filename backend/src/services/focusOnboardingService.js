@@ -67,6 +67,19 @@ function mapDistractionsToDomains(topDistractions = []) {
   return out;
 }
 
+function isValidCompletedRecord(stored) {
+  if (!stored || !stored.completed || stored.skipped === true) return false;
+  const d = stored.data && typeof stored.data === 'object' ? stored.data : stored;
+  const hrs = Number(d.dailyScreenHours);
+  const goal = Number(d.dailyStudyGoalHours);
+  const hasExam = typeof d.targetExam === 'string' && d.targetExam.trim().length > 0;
+  return (
+    Number.isFinite(hrs) && hrs >= 0.5 && hrs <= 16 &&
+    Number.isFinite(goal) && goal >= 1 && goal <= 18 &&
+    hasExam
+  );
+}
+
 async function getFocusOnboarding(prisma, userId) {
   if (!userId) throw badRequest('User ID required.');
   const settings = prisma.userSettings?.findUnique
@@ -76,15 +89,17 @@ async function getFocusOnboarding(prisma, userId) {
     ? settings.notificationsJson
     : {};
   const stored = rawNotifs.focusOnboarding;
-  if (!stored || !stored.completed) {
+  if (!isValidCompletedRecord(stored)) {
     return {
       completed: false,
+      mandatory: true,
       completedAt: null,
       data: null
     };
   }
   return {
     completed: true,
+    mandatory: false,
     completedAt: stored.completedAt || null,
     data: normalizeOnboardingData(stored.data || stored)
   };
@@ -92,6 +107,29 @@ async function getFocusOnboarding(prisma, userId) {
 
 async function saveFocusOnboarding(prisma, userId, payload = {}) {
   if (!userId) throw badRequest('User ID required.');
+  if (payload && payload.skipped === true) {
+    throw badRequest('Please complete the Screen Time Reality Check to continue.');
+  }
+  const src = payload.data && typeof payload.data === 'object' ? payload.data : (payload || {});
+  const rawHrs = Number(src.dailyScreenHours);
+  if (!Number.isFinite(rawHrs) || rawHrs < 0.5 || rawHrs > 16) {
+    throw badRequest('Select your daily screen time between 0.5 and 16 hours.');
+  }
+  const rawGoal = Number(src.dailyStudyGoalHours);
+  if (!Number.isFinite(rawGoal) || rawGoal < 1 || rawGoal > 18) {
+    throw badRequest('Set a daily focus goal between 1 and 18 hours.');
+  }
+  const rawDist = Array.isArray(src.topDistractions)
+    ? src.topDistractions.map(x => String(x || '').trim()).filter(Boolean)
+    : [];
+  if (!rawDist.length) {
+    throw badRequest('Select at least one distraction (or None) before continuing.');
+  }
+  const rawExam = String(src.targetExam || '').trim();
+  if (!rawExam) {
+    throw badRequest('Select your target exam before continuing.');
+  }
+
   const settings = prisma.userSettings?.findUnique
     ? await prisma.userSettings.findUnique({ where: { userId } })
     : null;
@@ -106,9 +144,11 @@ async function saveFocusOnboarding(prisma, userId, payload = {}) {
       };
 
   const completedAt = new Date().toISOString();
-  const data = normalizeOnboardingData(payload.data || payload);
+  const data = normalizeOnboardingData(src);
   rawNotifs.focusOnboarding = {
     completed: true,
+    skipped: false,
+    version: 2,
     completedAt,
     data
   };
@@ -143,6 +183,7 @@ async function saveFocusOnboarding(prisma, userId, payload = {}) {
 
   return {
     completed: true,
+    mandatory: false,
     completedAt,
     data,
     blockerUpdated
