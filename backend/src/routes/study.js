@@ -7,6 +7,7 @@ const { calculateSessionXp } = require('../services/gamificationService');
 const { slugify, toLocalYMD } = require('../utils/dates');
 const { badRequest, notFound } = require('../utils/errors');
 const { emitWorkspaceSync } = require('../services/activeTimerService');
+const { awardBeatScreenTimeBonusIfEligible } = require('../services/focusOnboardingService');
 
 const router = express.Router({ mergeParams: true });
 router.use(requireAuth, requireWorkspace);
@@ -297,14 +298,21 @@ router.post('/sessions', validateBody(sessionSchema), asyncHandler(async (req, r
     return { session, xpAwarded, deduplicated: false };
   });
 
+  let beatScreenTimeBonus = null;
   if (!result.deduplicated) {
+    beatScreenTimeBonus = await awardBeatScreenTimeBonusIfEligible(prisma, {
+      userId: req.user.id,
+      workspaceId: req.workspace.id,
+      localDate,
+      timezone: req.user.timezone || 'Asia/Kolkata'
+    }).catch(() => null);
     emitWorkspaceSync(req.app.get('io'), req.user.id, {
       workspaceId: req.workspace.id,
       sourceDeviceId: req.headers['x-studyos-device-id'] || req.body?.deviceId || null,
       reason: 'session_created'
     });
   }
-  res.status(result.deduplicated ? 200 : 201).json(result);
+  res.status(result.deduplicated ? 200 : 201).json({ ...result, beatScreenTimeBonus });
 }));
 
 router.patch('/sessions/:sessionId', validateBody(patchSessionSchema), asyncHandler(async (req, res) => {
@@ -404,12 +412,18 @@ router.patch('/sessions/:sessionId', validateBody(patchSessionSchema), asyncHand
     return session;
   });
 
+  const beatScreenTimeBonus = await awardBeatScreenTimeBonusIfEligible(prisma, {
+    userId: req.user.id,
+    workspaceId: req.workspace.id,
+    localDate,
+    timezone: req.user.timezone || 'Asia/Kolkata'
+  }).catch(() => null);
   emitWorkspaceSync(req.app.get('io'), req.user.id, {
     workspaceId: req.workspace.id,
     sourceDeviceId: req.headers['x-studyos-device-id'] || null,
     reason: 'session_updated'
   });
-  res.json({ session: updated, xpAwarded });
+  res.json({ session: updated, xpAwarded, beatScreenTimeBonus });
 }));
 
 router.delete('/sessions/:sessionId', asyncHandler(async (req, res) => {

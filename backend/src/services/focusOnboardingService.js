@@ -1,7 +1,10 @@
-// Screen Time Reality Check ("Guilt Trap") Onboarding Service
+// Screen Time Reality Check ("Guilt Trap") Onboarding Service & Daily Beat-Screen-Time Bonus XP
 // Persisted inside existing UserSettings.notificationsJson.focusOnboarding (zero breaking Prisma migrations).
 const { badRequest } = require('../utils/errors');
+const { toLocalYMD } = require('../utils/dates');
 const { normalizeDomain, normalizeBlockerConfig, DEFAULT_BLOCKER_CONFIG } = require('./focusBlockerService');
+
+const BEAT_SCREEN_TIME_XP = 75;
 
 const DISTRACTION_DOMAIN_MAP = Object.freeze({
   instagram: 'instagram.com',
@@ -14,6 +17,19 @@ const DISTRACTION_DOMAIN_MAP = Object.freeze({
   shorts: 'youtube.com',
   reels: 'instagram.com'
 });
+
+function parseNotifsJson(raw) {
+  if (!raw) return {};
+  if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? { ...parsed } : {};
+    } catch (_) {
+      return {};
+    }
+  }
+  return typeof raw === 'object' ? { ...raw } : {};
+}
 
 function computeImpactMetrics(dailyScreenHours) {
   const hrs = Math.max(0.5, Math.min(18, Number(dailyScreenHours) || 4));
@@ -80,28 +96,114 @@ function isValidCompletedRecord(stored) {
   );
 }
 
-async function getFocusOnboarding(prisma, userId) {
+function beatXpKey(workspaceId, localDate) {
+  return `beat_screen_time:${workspaceId}:${localDate}`;
+}
+
+async function awardBeatScreenTimeBonusIfEligible(prisma, { userId, workspaceId, localDate, timezone = 'Asia/Kolkata' } = {}) {
+  if (!userId || !workspaceId || !prisma) {
+    return { awarded: false, alreadyAwarded: false, xp: 0, todayStudyMin: 0, screenTimeMin: 0 };
+  }
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(String(localDate || ''))
+    ? String(localDate)
+    : toLocalYMD(new Date(), timezone);
+
+  const settings = prisma.userSettings?.findUnique
+    ? await prisma.userSettings.findUnique({ where: { userId } })
+    : null;
+  const rawNotifs = parseNotifsJson(settings?.notificationsJson);
+  const stored = rawNotifs.focusOnboarding;
+  if (!isValidCompletedRecord(stored)) {
+    return { awarded: false, alreadyAwarded: false, xp: 0, todayStudyMin: 0, screenTimeMin: 0 };
+  }
+  const data = normalizeOnboardingData(stored.data || stored);
+  const screenTimeMin = Math.round(data.dailyScreenHours * 60);
+  if (screenTimeMin < 30) {
+    return { awarded: false, alreadyAwarded: false, xp: 0, todayStudyMin: 0, screenTimeMin };
+  }
+
+  let todayStudyMin = 0;
+  if (prisma.studySession?.findMany) {
+    const rows = await prisma.studySession.findMany({
+      where: { workspaceId, localDate: day }
+    });
+    for (const r of rows) {
+      todayStudyMin += Math.max(0, Math.round(Number(r.minutes) || 0));
+    }
+  }
+
+  if (todayStudyMin <= screenTimeMin) {
+    return { awarded: false, alreadyAwarded: false, xp: 0, todayStudyMin, screenTimeMin };
+  }
+
+  const idemKey = beatXpKey(workspaceId, day);
+  if (prisma.xpLedger?.findUnique) {
+    const existing = await prisma.xpLedger.findUnique({ where: { idempotencyKey: idemKey } });
+    if (existing) {
+      return { awarded: false, alreadyAwarded: true, xp: BEAT_SCREEN_TIME_XP, todayStudyMin, screenTimeMin };
+    }
+  }
+
+  if (prisma.xpLedger?.create) {
+    try {
+      await prisma.xpLedger.create({
+        data: {
+          workspaceId,
+          idempotencyKey: idemKey,
+          localDate: day,
+          xp: BEAT_SCREEN_TIME_XP,
+          type: 'earn',
+          reason: 'Bonus: Beat your daily screen time!',
+          refType: 'beat_screen_time',
+          refId: day
+        }
+      });
+      return { awarded: true, alreadyAwarded: false, xp: BEAT_SCREEN_TIME_XP, todayStudyMin, screenTimeMin };
+    } catch (err) {
+      if (err && err.code === 'P2002') {
+        return { awarded: false, alreadyAwarded: true, xp: BEAT_SCREEN_TIME_XP, todayStudyMin, screenTimeMin };
+      }
+      throw err;
+    }
+  }
+
+  return { awarded: false, alreadyAwarded: false, xp: 0, todayStudyMin, screenTimeMin };
+}
+
+async function getFocusOnboarding(prisma, userId, opts = {}) {
   if (!userId) throw badRequest('User ID required.');
   const settings = prisma.userSettings?.findUnique
     ? await prisma.userSettings.findUnique({ where: { userId } })
     : null;
-  const rawNotifs = settings?.notificationsJson && typeof settings.notificationsJson === 'object'
-    ? settings.notificationsJson
-    : {};
+  const rawNotifs = parseNotifsJson(settings?.notificationsJson);
   const stored = rawNotifs.focusOnboarding;
   if (!isValidCompletedRecord(stored)) {
     return {
       completed: false,
       mandatory: true,
       completedAt: null,
-      data: null
+      data: null,
+      beatScreenTimeAwardedToday: false
     };
   }
+
+  let beatScreenTimeAwardedToday = false;
+  if (opts.workspaceId && prisma.xpLedger?.findUnique) {
+    const day = /^\d{4}-\d{2}-\d{2}$/.test(String(opts.localDate || ''))
+      ? String(opts.localDate)
+      : toLocalYMD(new Date(), opts.timezone || 'Asia/Kolkata');
+    const existing = await prisma.xpLedger.findUnique({
+      where: { idempotencyKey: beatXpKey(opts.workspaceId, day) }
+    }).catch(() => null);
+    beatScreenTimeAwardedToday = Boolean(existing);
+  }
+
   return {
     completed: true,
     mandatory: false,
     completedAt: stored.completedAt || null,
-    data: normalizeOnboardingData(stored.data || stored)
+    data: normalizeOnboardingData(stored.data || stored),
+    beatScreenTimeAwardedToday
   };
 }
 
@@ -133,8 +235,9 @@ async function saveFocusOnboarding(prisma, userId, payload = {}) {
   const settings = prisma.userSettings?.findUnique
     ? await prisma.userSettings.findUnique({ where: { userId } })
     : null;
-  const rawNotifs = settings?.notificationsJson && typeof settings.notificationsJson === 'object'
-    ? { ...settings.notificationsJson }
+  const parsed = parseNotifsJson(settings?.notificationsJson);
+  const rawNotifs = Object.keys(parsed).length
+    ? parsed
     : {
         friendRequests: true,
         roomInvites: true,
@@ -191,10 +294,14 @@ async function saveFocusOnboarding(prisma, userId, payload = {}) {
 }
 
 module.exports = {
+  BEAT_SCREEN_TIME_XP,
   DISTRACTION_DOMAIN_MAP,
+  parseNotifsJson,
   computeImpactMetrics,
   normalizeOnboardingData,
   mapDistractionsToDomains,
+  isValidCompletedRecord,
+  awardBeatScreenTimeBonusIfEligible,
   getFocusOnboarding,
   saveFocusOnboarding
 };

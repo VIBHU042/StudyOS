@@ -88,7 +88,17 @@ router.put('/focus/timer', requireAuth, asyncHandler(async (req, res) => {
 
 // Screen Time Reality Check ("Guilt Trap") Onboarding — zero breaking Prisma migrations
 router.get('/focus/onboarding', requireAuth, asyncHandler(async (req, res) => {
-  const result = await onboardingService.getFocusOnboarding(getPrisma(), req.user.id);
+  const prisma = getPrisma();
+  let workspaceId = req.query.workspaceId ? String(req.query.workspaceId) : null;
+  if (!workspaceId && prisma.studentWorkspace?.findFirst) {
+    const ws = await prisma.studentWorkspace.findFirst({ where: { userId: req.user.id }, orderBy: { createdAt: 'asc' } });
+    workspaceId = ws?.id || null;
+  }
+  const result = await onboardingService.getFocusOnboarding(prisma, req.user.id, {
+    workspaceId,
+    localDate: req.query.localDate || null,
+    timezone: req.user.timezone || 'Asia/Kolkata'
+  });
   res.json(result);
 }));
 
@@ -107,6 +117,26 @@ router.put('/focus/onboarding', requireAuth, asyncHandler(async (req, res) => {
     }
   }
   res.json(result);
+}));
+
+router.post('/focus/onboarding/check-xp', requireAuth, asyncHandler(async (req, res) => {
+  const prisma = getPrisma();
+  let workspaceId = req.body?.workspaceId ? String(req.body.workspaceId) : null;
+  if (workspaceId && prisma.studentWorkspace?.findFirst) {
+    const owned = await prisma.studentWorkspace.findFirst({ where: { id: workspaceId, userId: req.user.id } });
+    workspaceId = owned?.id || null;
+  }
+  if (!workspaceId && prisma.studentWorkspace?.findFirst) {
+    const ws = await prisma.studentWorkspace.findFirst({ where: { userId: req.user.id }, orderBy: { createdAt: 'asc' } });
+    workspaceId = ws?.id || null;
+  }
+  const bonus = await onboardingService.awardBeatScreenTimeBonusIfEligible(prisma, {
+    userId: req.user.id,
+    workspaceId,
+    localDate: req.body?.localDate || null,
+    timezone: req.user.timezone || 'Asia/Kolkata'
+  });
+  res.json(bonus);
 }));
 
 module.exports = router;

@@ -42,11 +42,17 @@ window.StudyFocusOnboarding = (function () {
     dailyStudyGoalHours: 6,
     applyToBlocker: true,
     saving: false,
-    error: ''
+    error: '',
+    savedData: null,
+    awardedToday: false,
+    awardedDate: ''
   };
 
   let rootEl = null;
+  let editorEl = null;
   let checking = false;
+  let checkingXp = false;
+  let authResolved = false;
   let confirmedDoneUserId = null;
   let prevBodyOverflow = '';
 
@@ -56,33 +62,83 @@ window.StudyFocusOnboarding = (function () {
       .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
 
+  function todayYMD() {
+    const d = new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }
+
+  function fmtMin(min) {
+    const m = Math.max(0, Math.round(Number(min) || 0));
+    const h = Math.floor(m / 60);
+    const r = m % 60;
+    if (h === 0) return `${r}m`;
+    if (r === 0) return `${h}h`;
+    return `${h}h ${r}m`;
+  }
+
   function currentUser() {
     return window.StudySession?.getUser?.() || null;
   }
 
   function isLoggedIn() {
     const u = currentUser();
-    if (u && u.id) return true;
-    const appVisible = document.getElementById('app') && !document.body.classList.contains('auth-locked');
-    return Boolean(appVisible && window.StudyAPI?.getToken?.());
+    return Boolean(u && u.id);
   }
 
   function doneKey(userId) {
     return DONE_KEY_PREFIX + String(userId || 'anon');
   }
 
-  function isLocallyDoneV2(userId) {
-    if (!userId) return false;
-    try { return localStorage.getItem(doneKey(userId)) === '1'; } catch (_) { return false; }
+  function readLocalDoneV2(userId) {
+    if (!userId) return null;
+    try {
+      const raw = localStorage.getItem(doneKey(userId));
+      if (!raw) return null;
+      if (raw === '1') return { completed: true, data: null };
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.completed) return parsed;
+    } catch (_) {}
+    return null;
   }
 
-  function markLocallyDoneV2(userId) {
+  function isLocallyDoneV2(userId) {
+    const rec = readLocalDoneV2(userId);
+    return Boolean(rec && rec.completed);
+  }
+
+  function markLocallyDoneV2(userId, data = null, awardedToday = false) {
     if (!userId) return;
+    const payload = {
+      completed: true,
+      data: data || S.savedData || null,
+      awardedToday: Boolean(awardedToday),
+      awardedDate: awardedToday ? todayYMD() : ''
+    };
+    if (payload.data) S.savedData = payload.data;
+    if (awardedToday) {
+      S.awardedToday = true;
+      S.awardedDate = todayYMD();
+    }
     try {
-      localStorage.setItem(doneKey(userId), '1');
-      localStorage.removeItem(LEGACY_SEEN_KEY);
+      localStorage.setItem(doneKey(userId), JSON.stringify(payload));
       localStorage.removeItem(PENDING_KEY);
     } catch (_) {}
+  }
+
+  function hydrateLocalStateForCurrentUser() {
+    const uid = currentUser()?.id || null;
+    if (!uid) return;
+    const rec = readLocalDoneV2(uid);
+    if (rec && rec.data && !S.savedData) {
+      S.savedData = rec.data;
+      if (rec.awardedToday && rec.awardedDate === todayYMD()) {
+        S.awardedToday = true;
+        S.awardedDate = rec.awardedDate;
+      }
+    }
   }
 
   function isMandatoryOpen() {
@@ -365,9 +421,13 @@ window.StudyFocusOnboarding = (function () {
     const res = await window.StudyAPI.saveFocusOnboarding(payload);
     if (res && res.completed && !res.mandatory) {
       confirmedDoneUserId = userId || confirmedDoneUserId;
-      markLocallyDoneV2(userId);
+      S.savedData = res.data || payload;
+      markLocallyDoneV2(userId, S.savedData, S.awardedToday && S.awardedDate === todayYMD());
       if (res.blockerUpdated && window.StudyFocusBlocker?.loadFromServer) {
         window.StudyFocusBlocker.loadFromServer();
+      }
+      if (window.StudyApp?.render) {
+        try { window.StudyApp.render(); } catch (_) {}
       }
       return res;
     }
@@ -415,19 +475,188 @@ window.StudyFocusOnboarding = (function () {
     }
   }
 
+  async function checkBeatScreenTimeXpIfEligible(todayStudyMin) {
+    if (checkingXp || !isLoggedIn() || !S.savedData?.dailyScreenHours) return;
+    const screenTimeMin = Math.round(Number(S.savedData.dailyScreenHours) * 60);
+    if (screenTimeMin < 30 || Number(todayStudyMin) <= screenTimeMin) return;
+    const today = todayYMD();
+    if (S.awardedToday && S.awardedDate === today) return;
+    if (!window.StudyAPI?.checkBeatScreenTimeXp) return;
+
+    checkingXp = true;
+    try {
+      const wsId = window.StudySession?.getWorkspaceId?.() || window.StudyApp?.getState?.()?.workspaceId || null;
+      const res = await window.StudyAPI.checkBeatScreenTimeXp({
+        workspaceId: wsId || undefined,
+        localDate: today
+      });
+      if (res && (res.awarded || res.alreadyAwarded)) {
+        const uid = currentUser()?.id || null;
+        S.awardedToday = true;
+        S.awardedDate = today;
+        markLocallyDoneV2(uid, S.savedData, true);
+        if (res.awarded) {
+          if (window.StudyApp?.toast) {
+            window.StudyApp.toast('🏆 Study Time beat your Screen Time! +75 Bonus XP', 'ok');
+          }
+          if (window.StudyCloudSync?.pullFromCloud) {
+            window.StudyCloudSync.pullFromCloud({ silent: true }).catch(() => {});
+          }
+        }
+        if (window.StudyApp?.render) {
+          try { window.StudyApp.render(); } catch (_) {}
+        }
+      }
+    } catch (_) {
+    } finally {
+      checkingXp = false;
+    }
+  }
+
+  function renderDashboardCardHtml(todayStudyMin = 0) {
+    if (!isLoggedIn()) return '';
+    hydrateLocalStateForCurrentUser();
+    const d = S.savedData;
+    if (!d || !d.dailyScreenHours) return '';
+
+    const screenHrs = Math.max(0.5, Number(d.dailyScreenHours) || 0);
+    const screenMin = Math.round(screenHrs * 60);
+    const studyMin = Math.max(0, Math.round(Number(todayStudyMin) || 0));
+    const beaten = studyMin > screenMin;
+    const pct = Math.min(100, Math.round((studyMin / Math.max(1, screenMin)) * 100));
+    const gapMin = Math.max(0, screenMin - studyMin + 1);
+    const awarded = beaten && S.awardedToday && S.awardedDate === todayYMD();
+
+    if (beaten && !awarded) {
+      setTimeout(() => { checkBeatScreenTimeXpIfEligible(studyMin); }, 50);
+    }
+
+    return `
+      <section class="card" style="padding:14px 16px;margin-top:12px;border-color:${beaten ? 'rgba(52,211,153,.38)' : 'var(--border)'};background:${beaten ? 'linear-gradient(135deg, rgba(16,185,129,.10), rgba(245,158,11,.06))' : 'var(--card)'}">
+        <div class="between" style="gap:10px;margin-bottom:10px;flex-wrap:wrap">
+          <div style="min-width:0">
+            <div style="font-size:13.5px;font-weight:700;display:flex;align-items:center;gap:6px">
+              <span>${beaten ? '🏆' : '⏱️'}</span>
+              <span>Screen Time vs Study Time</span>
+            </div>
+            <div style="font-size:12px;color:var(--text-muted);margin-top:2px">
+              Daily baseline: <strong>${fmtMin(screenMin)}</strong> · Studied today: <strong>${fmtMin(studyMin)}</strong>
+            </div>
+          </div>
+          <div class="row" style="gap:6px">
+            ${beaten ? `<span class="badge badge-ok" style="font-weight:700;white-space:nowrap">${awarded ? '+75 Bonus XP' : 'Beaten!'}</span>` : `<span class="badge" style="white-space:nowrap">${pct}%</span>`}
+            <button type="button" class="btn btn-ghost btn-sm" data-fo="edit-baseline" style="padding:4px 8px;font-size:12px">Edit</button>
+          </div>
+        </div>
+        <div class="progress ${beaten ? 'ok' : ''}" style="height:8px">
+          <span style="width:${pct}%"></span>
+        </div>
+        <div style="font-size:12px;margin-top:8px;color:${beaten ? '#10b981' : 'var(--text-muted)'};font-weight:${beaten ? '600' : '400'}">
+          ${beaten
+            ? '🏆 Screen Time Beaten! +75 Bonus XP earned today'
+            : `${fmtMin(gapMin)} more to beat your screen time and earn +75 Bonus XP`}
+        </div>
+      </section>`;
+  }
+
+  function closeBaselineEditor() {
+    if (editorEl) {
+      editorEl.remove();
+      editorEl = null;
+    }
+  }
+
+  function openBaselineEditor() {
+    hydrateLocalStateForCurrentUser();
+    const d = S.savedData || {};
+    const curHrs = Number(d.dailyScreenHours) || S.dailyScreenHours || 5;
+    closeBaselineEditor();
+    editorEl = document.createElement('div');
+    editorEl.id = 'fo-baseline-editor';
+    editorEl.style.cssText = 'position:fixed;inset:0;z-index:10100;background:rgba(2,6,23,.65);display:flex;align-items:center;justify-content:center;padding:16px';
+    editorEl.innerHTML = `
+      <div class="card" role="dialog" aria-modal="true" aria-label="Edit Daily Screen Time" style="width:100%;max-width:380px;padding:18px 20px;box-shadow:0 24px 60px rgba(0,0,0,.45)">
+        <div class="between" style="margin-bottom:10px">
+          <strong style="font-size:15px">Edit Daily Screen Time</strong>
+          <button type="button" class="btn btn-ghost btn-sm" id="fo-ed-close" aria-label="Close">✕</button>
+        </div>
+        <p style="font-size:12.5px;color:var(--text-muted);margin:0 0 12px">
+          Beat this baseline with Study Time on any day to automatically earn <strong>+75 Bonus XP</strong>.
+        </p>
+        <div style="text-align:center;margin:8px 0 6px">
+          <span id="fo-ed-val" style="font-size:28px;font-weight:800">${curHrs.toFixed(1).replace(/\.0$/, '')}</span>
+          <span style="font-size:13px;color:var(--text-muted)"> hrs / day</span>
+        </div>
+        <input id="fo-ed-slider" type="range" min="0.5" max="16" step="0.5" value="${curHrs}" style="width:100%;margin:8px 0 12px">
+        <div class="row" style="gap:6px;flex-wrap:wrap;justify-content:center;margin-bottom:14px">
+          ${[2, 3, 4, 5, 6, 8].map(v => `<button type="button" class="btn btn-sm fo-ed-chip" data-hrs="${v}">${v}h</button>`).join('')}
+        </div>
+        <div id="fo-ed-err" style="display:none;color:#ef4444;font-size:12px;margin-bottom:8px"></div>
+        <div class="row" style="gap:8px;justify-content:flex-end">
+          <button type="button" class="btn btn-sm" id="fo-ed-cancel">Cancel</button>
+          <button type="button" class="btn btn-sm btn-primary" id="fo-ed-save">Save Baseline</button>
+        </div>
+      </div>`;
+    document.body.appendChild(editorEl);
+
+    const slider = editorEl.querySelector('#fo-ed-slider');
+    const valEl = editorEl.querySelector('#fo-ed-val');
+    const errEl = editorEl.querySelector('#fo-ed-err');
+    const saveBtn = editorEl.querySelector('#fo-ed-save');
+
+    slider.addEventListener('input', () => {
+      valEl.textContent = Number(slider.value).toFixed(1).replace(/\.0$/, '');
+    });
+    editorEl.querySelectorAll('.fo-ed-chip').forEach(btn => {
+      btn.addEventListener('click', () => {
+        slider.value = btn.dataset.hrs;
+        valEl.textContent = btn.dataset.hrs;
+      });
+    });
+    editorEl.querySelector('#fo-ed-close').addEventListener('click', closeBaselineEditor);
+    editorEl.querySelector('#fo-ed-cancel').addEventListener('click', closeBaselineEditor);
+    editorEl.addEventListener('click', (e) => { if (e.target === editorEl) closeBaselineEditor(); });
+
+    saveBtn.addEventListener('click', async () => {
+      if (saveBtn.disabled) return;
+      saveBtn.disabled = true;
+      saveBtn.textContent = 'Saving…';
+      errEl.style.display = 'none';
+      try {
+        const uid = currentUser()?.id || null;
+        const hrs = Math.max(0.5, Math.min(16, Number(slider.value) || 5));
+        const payload = {
+          dailyScreenHours: hrs,
+          topDistractions: (Array.isArray(d.topDistractions) && d.topDistractions.length) ? d.topDistractions : ['none'],
+          distractionTrigger: d.distractionTrigger || '',
+          targetExam: d.targetExam || 'Other Exam',
+          dailyStudyGoalHours: Number(d.dailyStudyGoalHours) || 6,
+          applyToBlocker: false
+        };
+        await saveToServer(payload, uid);
+        closeBaselineEditor();
+        if (window.StudyApp?.toast) {
+          window.StudyApp.toast(`✓ Daily screen time updated to ${hrs}h`, 'ok');
+        }
+      } catch (err) {
+        errEl.textContent = err?.message || 'Could not update baseline. Please try again.';
+        errEl.style.display = 'block';
+        saveBtn.disabled = false;
+        saveBtn.textContent = 'Save Baseline';
+      }
+    });
+  }
+
   async function checkAndShowMandatoryOnboarding() {
     if (checking || S.open) return;
     const user = currentUser();
     const uid = user?.id || null;
     if (!isLoggedIn()) return;
-    if (uid && (confirmedDoneUserId === uid || isLocallyDoneV2(uid))) return;
+    hydrateLocalStateForCurrentUser();
     if (!window.StudyAPI?.getFocusOnboarding) return;
 
     checking = true;
     try {
-      // Clear legacy v1 skip/seen cache so every existing user completes mandatory v2 once
-      try { localStorage.removeItem(LEGACY_SEEN_KEY); } catch (_) {}
-
       // If user completed the flow right before signing up/in, sync pending answers straight to PostgreSQL
       let pending = null;
       try {
@@ -441,11 +670,20 @@ window.StudyFocusOnboarding = (function () {
         } catch (_) {}
       }
 
-      const res = await window.StudyAPI.getFocusOnboarding();
+      const wsId = window.StudySession?.getWorkspaceId?.() || window.StudyApp?.getState?.()?.workspaceId || '';
+      const q = wsId ? `?workspaceId=${encodeURIComponent(wsId)}&localDate=${encodeURIComponent(todayYMD())}` : `?localDate=${encodeURIComponent(todayYMD())}`;
+      const res = await window.StudyAPI.getFocusOnboarding(q);
       if (res && res.completed && res.mandatory === false) {
         confirmedDoneUserId = uid;
-        markLocallyDoneV2(uid);
-      } else {
+        S.savedData = res.data || S.savedData;
+        const awardedToday = Boolean(res.beatScreenTimeAwardedToday);
+        S.awardedToday = awardedToday;
+        S.awardedDate = awardedToday ? todayYMD() : '';
+        markLocallyDoneV2(uid, S.savedData, awardedToday);
+        if (window.StudyApp?.render) {
+          try { window.StudyApp.render(); } catch (_) {}
+        }
+      } else if (!isLocallyDoneV2(uid) && confirmedDoneUserId !== uid) {
         open(1, 'logged-in');
       }
     } catch (_) {
@@ -474,6 +712,7 @@ window.StudyFocusOnboarding = (function () {
     const el = e.target.closest('[data-fo]');
     if (!el) return;
     const act = el.dataset.fo;
+    if (act === 'edit-baseline') { openBaselineEditor(); return; }
     if (act === 'next') {
       S.error = '';
       if (S.step === 3 && !S.topDistractions.length) {
@@ -533,14 +772,22 @@ window.StudyFocusOnboarding = (function () {
   });
 
   window.addEventListener('studyos:auth', (e) => {
+    authResolved = true;
     if (e.detail?.authenticated) {
       checkAndShowMandatoryOnboarding();
     } else {
       confirmedDoneUserId = null;
+      S.savedData = null;
+      S.awardedToday = false;
+      S.awardedDate = '';
       let seen = false;
       try { seen = localStorage.getItem(LEGACY_SEEN_KEY) === '1'; } catch (_) {}
-      if (!seen && !S.open) {
-        setTimeout(() => { if (!isLoggedIn() && !S.open) open(1, 'logged-out'); }, 350);
+      if (!seen && !S.open && document.body.classList.contains('auth-locked')) {
+        setTimeout(() => {
+          if (!isLoggedIn() && !S.open && document.body.classList.contains('auth-locked')) {
+            open(1, 'logged-out');
+          }
+        }, 250);
       }
     }
   });
@@ -552,14 +799,11 @@ window.StudyFocusOnboarding = (function () {
     }
   });
 
-  // Race-condition-proof boot check (handles studyos:auth firing before script load)
+  // Safe boot check: NEVER launch logged-out popup before auth hydration resolves!
   setTimeout(() => {
     if (isLoggedIn()) {
+      authResolved = true;
       checkAndShowMandatoryOnboarding();
-    } else {
-      let seen = false;
-      try { seen = localStorage.getItem(LEGACY_SEEN_KEY) === '1'; } catch (_) {}
-      if (!seen && !S.open) open(1, 'logged-out');
     }
   }, 300);
 
@@ -567,6 +811,10 @@ window.StudyFocusOnboarding = (function () {
     open,
     isMandatoryOpen,
     checkAndShowMandatoryOnboarding,
-    computeImpact
+    renderDashboardCardHtml,
+    openBaselineEditor,
+    checkBeatScreenTimeXpIfEligible,
+    computeImpact,
+    getState: () => ({ savedData: S.savedData, awardedToday: S.awardedToday, awardedDate: S.awardedDate })
   };
 })();

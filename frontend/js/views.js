@@ -155,6 +155,8 @@ window.StudyViews = (function () {
             </button>`;
         })()}
 
+        ${window.StudyFocusOnboarding?.renderDashboardCardHtml?.(todayStats.minutes) || ''}
+
         ${!hideQuickStart ? `
           <section class="ux-quickstart" aria-label="Quick start guide">
             <div class="between" style="gap:8px;margin-bottom:10px">
