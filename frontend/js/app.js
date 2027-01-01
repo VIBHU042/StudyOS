@@ -81,6 +81,10 @@
       running: false,
       subjectId: null,
       goalNote: '',
+      sessionKey: null,
+      loggedLapMin: 0,
+      lastLapElapsedMs: 0,
+      lapCount: 0,
       intervalId: null
     }
   };
@@ -888,8 +892,51 @@
       startedAt,
       endsAt,
       sessionKey: state.timer.sessionKey || null,
+      loggedLapMin: Math.max(0, Math.round(Number(state.timer.loggedLapMin) || 0)),
+      lastLapElapsedMs: Math.max(0, Math.round(Number(state.timer.lastLapElapsedMs) || 0)),
+      lapCount: Math.max(0, Math.round(Number(state.timer.lapCount) || 0)),
       deviceId: myDeviceId()
     }).catch(() => {});
+  }
+
+  function computeRemainingTimerMin(timerObj = state.timer, dataObj = state.data) {
+    const totalElapsedMs = Math.max(0, (Number(timerObj?.elapsedSec) || 0) * 1000);
+    const totalElapsedMin = Math.round(totalElapsedMs / 60000);
+    const sk = timerObj?.sessionKey || '';
+    let savedForKey = 0;
+    if (sk && Array.isArray(dataObj?.sessions)) {
+      const prefix = `timer:${sk}:`;
+      for (const s of dataObj.sessions) {
+        const cid = String(s.clientId || s.idempotencyKey || s.id || '');
+        if (cid.startsWith(prefix)) {
+          savedForKey += Math.max(0, Math.round(Number(s.minutes) || 0));
+        }
+      }
+    }
+    const alreadyLoggedMin = Math.max(Math.round(Number(timerObj?.loggedLapMin) || 0), savedForKey);
+    const remainingMin = Math.max(0, totalElapsedMin - alreadyLoggedMin);
+    return { totalElapsedMin, alreadyLoggedMin, remainingMin };
+  }
+
+  function recordTimerLap(mins, elapsedMsOverride = null) {
+    const added = Math.max(0, Math.round(Number(mins) || 0));
+    syncElapsedFromClock();
+    const curElapsedMs = elapsedMsOverride != null
+      ? Math.max(0, Math.round(Number(elapsedMsOverride) || 0))
+      : Math.max(0, (Number(state.timer.elapsedSec) || 0) * 1000);
+    if (!state.timer.sessionKey && (state.timer.running || state.timer.elapsedSec > 0)) {
+      state.timer.sessionKey = `ft_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    }
+    state.timer.loggedLapMin = Math.max(0, (Number(state.timer.loggedLapMin) || 0) + added);
+    state.timer.lastLapElapsedMs = Math.max(Number(state.timer.lastLapElapsedMs) || 0, curElapsedMs);
+    state.timer.lapCount = (Number(state.timer.lapCount) || 0) + 1;
+    pushActiveTimerToCloud();
+    return {
+      sessionKey: state.timer.sessionKey,
+      loggedLapMin: state.timer.loggedLapMin,
+      lastLapElapsedMs: state.timer.lastLapElapsedMs,
+      lapCount: state.timer.lapCount
+    };
   }
 
   function applyRemoteFocusTimer(remote) {
@@ -912,6 +959,9 @@
       if (typeof remote.goalNote === 'string') state.timer.goalNote = remote.goalNote;
       if (remote.targetSec) state.timer.targetSec = Math.max(60, Number(remote.targetSec) || 3000);
       state.timer.sessionKey = remote.sessionKey || null;
+      state.timer.loggedLapMin = Math.max(0, Math.round(Number(remote.loggedLapMin) || 0));
+      state.timer.lastLapElapsedMs = Math.max(0, Math.round(Number(remote.lastLapElapsedMs) || 0));
+      state.timer.lapCount = Math.max(0, Math.round(Number(remote.lapCount) || 0));
 
       if (remote.status === 'running' && remote.startedAt) {
         const startedMs = new Date(remote.startedAt).getTime();
@@ -939,6 +989,9 @@
         state.timer.lastResumedAtMs = null;
         state.timer.accumulatedSec = 0;
         state.timer.elapsedSec = 0;
+        state.timer.loggedLapMin = 0;
+        state.timer.lastLapElapsedMs = 0;
+        state.timer.lapCount = 0;
         if (window.StudyFocusBlocker?.syncWithTimer) window.StudyFocusBlocker.syncWithTimer(state.timer);
       }
 
@@ -1004,8 +1057,19 @@
     }
   }
 
+  let isFinishingTimer = false;
+
+  function resetTimerLapTracking() {
+    state.timer.loggedLapMin = 0;
+    state.timer.lastLapElapsedMs = 0;
+    state.timer.lapCount = 0;
+  }
+
   function startTimerInterval() {
     if (state.timer.intervalId) clearInterval(state.timer.intervalId);
+    if ((Number(state.timer.elapsedSec) || 0) === 0) {
+      resetTimerLapTracking();
+    }
     state.timer.accumulatedSec = Math.max(0, Number(state.timer.elapsedSec) || 0);
     state.timer.lastResumedAtMs = Date.now();
     state.timer.running = true;
@@ -1025,10 +1089,12 @@
     if (mins < 1) return 0;
     const date = S.todayYMD();
     // Deterministic id prevents double-logging the same completed timer block across two open devices
-    const stableId = state.timer.sessionKey ? `${state.timer.sessionKey}_r${state.timer.round}` : S.uid();
-    if (state.data.sessions.some(s => s.id === stableId)) return 0;
-    state.data.sessions.push({
+    const stableId = state.timer.sessionKey ? `timer:${state.timer.sessionKey}:final_r${state.timer.round}` : S.uid();
+    if (state.data.sessions.some(s => s.id === stableId || s.clientId === stableId)) return 0;
+    const newSession = {
       id: stableId,
+      clientId: stableId,
+      idempotencyKey: stableId,
       date,
       subjectId: state.timer.subjectId || (state.data.subjects[0] && state.data.subjects[0].id),
       chapter: (state.timer.goalNote || '').trim(),
@@ -1037,62 +1103,116 @@
       questions: 0,
       correct: 0,
       notes: labelNote || 'Logged from Focus Center',
+      source: 'timer',
       createdAt: Date.now()
-    });
+    };
+    state.data.sessions.push(newSession);
     const xpGain = Math.round(mins * 0.5);
     state.data.xpLedger.push({ id: S.uid(), date, xp: xpGain, reason: `Focus block (${S.hm(mins)})`, type: 'earn' });
     state.timer.sessionKey = null;
+    resetTimerLapTracking();
     persist();
+    if (window.StudyCloudSync?.isActive?.() && window.StudyCloudSync?.syncSessionNow) {
+      window.StudyCloudSync.syncSessionNow(newSession);
+    }
     return xpGain;
   }
 
   function completeCurrentPhase(skipped = false) {
-    const cfg = getFocusCfg();
-    const wasFocus = state.timer.phase === 'focus';
-    const elapsedMin = Math.round(state.timer.elapsedSec / 60);
-    stopTimer();
-    if (!skipped) playChime();
+    if (isFinishingTimer) return;
+    isFinishingTimer = true;
+    try {
+      const cfg = getFocusCfg();
+      const wasFocus = state.timer.phase === 'focus';
+      syncElapsedFromClock();
+      const { totalElapsedMin, alreadyLoggedMin, remainingMin } = computeRemainingTimerMin(state.timer, state.data);
+      stopTimer();
+      if (!skipped) playChime();
 
-    if (wasFocus) {
-      if (!skipped && elapsedMin >= 1) {
-        const xpGain = logMinutes(elapsedMin, `Pomodoro Round ${state.timer.round}`);
-        toast(`Round ${state.timer.round} complete · logged ${S.hm(elapsedMin)} (+${xpGain} XP)`);
-      }
-      if (cfg.breakMin > 0) {
-        state.timer.phase = 'break';
-        state.timer.targetSec = cfg.breakMin * 60;
-        state.timer.elapsedSec = 0;
-        if (skipped) toast(`Switched to ${S.hm(cfg.breakMin)} break`);
+      if (wasFocus) {
+        if (!skipped) {
+          if (remainingMin >= 1) {
+            const note = alreadyLoggedMin > 0
+              ? `Pomodoro Round ${state.timer.round} (remaining ${S.hm(remainingMin)} of ${S.hm(totalElapsedMin)})`
+              : `Pomodoro Round ${state.timer.round}`;
+            const xpGain = logMinutes(remainingMin, note);
+            toast(alreadyLoggedMin > 0
+              ? `✓ Timer finished · logged remaining ${S.hm(remainingMin)} (+${xpGain} XP) · ${S.hm(alreadyLoggedMin)} already via laps`
+              : `Round ${state.timer.round} complete · logged ${S.hm(remainingMin)} (+${xpGain} XP)`);
+          } else if (totalElapsedMin >= 1 && alreadyLoggedMin > 0) {
+            state.timer.sessionKey = null;
+            resetTimerLapTracking();
+            toast(`✓ Timer finished · all ${S.hm(totalElapsedMin)} already logged via laps`);
+          }
+        }
+        resetTimerLapTracking();
+        if (cfg.breakMin > 0) {
+          state.timer.phase = 'break';
+          state.timer.targetSec = cfg.breakMin * 60;
+          state.timer.elapsedSec = 0;
+          if (skipped) toast(`Switched to ${S.hm(cfg.breakMin)} break`);
+        } else {
+          state.timer.round = state.timer.round < cfg.rounds ? state.timer.round + 1 : 1;
+          state.timer.phase = 'focus';
+          state.timer.targetSec = cfg.focusMin * 60;
+          state.timer.elapsedSec = 0;
+        }
       } else {
-        state.timer.round = state.timer.round < cfg.rounds ? state.timer.round + 1 : 1;
+        const doneCycle = state.timer.round >= cfg.rounds;
+        state.timer.round = doneCycle ? 1 : state.timer.round + 1;
         state.timer.phase = 'focus';
         state.timer.targetSec = cfg.focusMin * 60;
         state.timer.elapsedSec = 0;
+        resetTimerLapTracking();
+        toast(doneCycle ? 'Cycle complete! Ready for a fresh round.' : `Break over · starting Round ${state.timer.round}`);
       }
-    } else {
-      const doneCycle = state.timer.round >= cfg.rounds;
-      state.timer.round = doneCycle ? 1 : state.timer.round + 1;
-      state.timer.phase = 'focus';
-      state.timer.targetSec = cfg.focusMin * 60;
-      state.timer.elapsedSec = 0;
-      toast(doneCycle ? 'Cycle complete! Ready for a fresh round.' : `Break over · starting Round ${state.timer.round}`);
-    }
 
-    if (!skipped && cfg.autoStart && !(wasFocus && cfg.breakMin === 0 && state.timer.round === 1)) {
-      startTimerInterval();
+      if (!skipped && cfg.autoStart && !(wasFocus && cfg.breakMin === 0 && state.timer.round === 1)) {
+        startTimerInterval();
+      } else {
+        pushActiveTimerToCloud();
+      }
+      render();
+    } finally {
+      isFinishingTimer = false;
     }
-    render();
   }
 
   function saveTimerSession() {
+    if (isFinishingTimer) return;
     if (state.timer.phase === 'break' && state.timer.mode === 'pomodoro') return;
-    const mins = Math.max(1, Math.round(state.timer.elapsedSec / 60));
-    stopTimer();
-    const xpGain = logMinutes(mins, 'Saved from Focus Center');
-    state.timer.elapsedSec = 0;
-    toggleFocusFullscreen(true);
-    render();
-    toast(`Logged ${S.hm(mins)} focus block (+${xpGain} XP)`);
+    isFinishingTimer = true;
+    try {
+      syncElapsedFromClock();
+      const { totalElapsedMin, alreadyLoggedMin, remainingMin } = computeRemainingTimerMin(state.timer, state.data);
+      stopTimer();
+      let xpGain = 0;
+      if (remainingMin >= 1) {
+        const note = alreadyLoggedMin > 0
+          ? `Saved from Focus Center (remaining ${S.hm(remainingMin)} of ${S.hm(totalElapsedMin)})`
+          : 'Saved from Focus Center';
+        xpGain = logMinutes(remainingMin, note);
+        toast(alreadyLoggedMin > 0
+          ? `✓ Timer finished · logged remaining ${S.hm(remainingMin)} (+${xpGain} XP) · ${S.hm(alreadyLoggedMin)} already via laps`
+          : `Logged ${S.hm(remainingMin)} focus block (+${xpGain} XP)`);
+      } else if (totalElapsedMin >= 1 && alreadyLoggedMin > 0) {
+        state.timer.sessionKey = null;
+        resetTimerLapTracking();
+        toast(`✓ Timer finished · all ${S.hm(totalElapsedMin)} already logged via laps`);
+      } else {
+        resetTimerLapTracking();
+        toast('Timer stopped — under 1 min elapsed');
+      }
+      state.timer.elapsedSec = 0;
+      state.timer.accumulatedSec = 0;
+      state.timer.sessionKey = null;
+      resetTimerLapTracking();
+      pushActiveTimerToCloud();
+      toggleFocusFullscreen(true);
+      render();
+    } finally {
+      isFinishingTimer = false;
+    }
   }
 
   // Report builder
@@ -1628,6 +1748,9 @@
     getIndex: () => state.index,
     getView: () => state.view,
     getTimer: () => state.timer,
+    recordTimerLap: (mins, elapsedMs) => recordTimerLap(mins, elapsedMs),
+    computeRemainingTimerMin: (timerObj, dataObj) => computeRemainingTimerMin(timerObj, dataObj),
+    pushActiveTimerToCloud: () => pushActiveTimerToCloud(),
     save: () => save(),
     toast: (msg, type) => toast(msg, type),
     render: () => render()

@@ -871,6 +871,9 @@ window.StudySubjectHub = (function () {
   }
 
   // Focus Center Multi-Lap Modal with h:mm Video Timeline
+  let lapModalElapsedMs = 0;
+  let lapModalAlreadyLoggedMin = 0;
+
   function openLapModal(defaultMin = 0) {
     injectStyles();
     const data = getData();
@@ -883,7 +886,17 @@ window.StudySubjectHub = (function () {
     const ch = getActiveChapter(data, sub.id);
     const startMin = ch ? Math.round((Number(ch.lastVideoTimestampSec) || 0) / 60) : 0;
     const timer = getApp()?.getTimer?.();
-    const elapsedMin = defaultMin > 0 ? defaultMin : Math.max(1, Math.round((Number(timer?.elapsedSec) || 0) / 60) || 30);
+    const curElapsedMs = Math.max(0, (Number(timer?.elapsedSec) || 0) * 1000);
+    const lastLapMs = Math.max(0, Number(timer?.lastLapElapsedMs) || 0);
+    const deltaMs = Math.max(0, curElapsedMs - lastLapMs);
+    lapModalElapsedMs = curElapsedMs;
+    lapModalAlreadyLoggedMin = Math.max(0, Math.round(Number(timer?.loggedLapMin) || 0));
+
+    const elapsedMin = defaultMin > 0
+      ? defaultMin
+      : (timer && (timer.running || timer.elapsedSec > 0)
+        ? Math.max(1, Math.round(deltaMs / 60000))
+        : 30);
 
     lapRows = [{
       id: makeId('lap'),
@@ -964,6 +977,10 @@ window.StudySubjectHub = (function () {
         </div>`;
     }).join('');
 
+    const deltaMinHint = lapModalAlreadyLoggedMin > 0
+      ? `<div class="sh-live-hint" style="padding:8px 12px;border-radius:10px;background:rgba(59,130,246,.1)">Already logged this timer run: <b>${fmtDur(lapModalAlreadyLoggedMin)}</b> · Remaining unlogged delta pre-filled so nothing is double-counted.</div>`
+      : '';
+
     root.innerHTML = `
       <div class="sh-backdrop" data-sh="backdrop">
         <div class="sh-modal" role="dialog" aria-modal="true" aria-label="What did you study?">
@@ -972,6 +989,7 @@ window.StudySubjectHub = (function () {
             <button type="button" class="btn btn-ghost btn-sm" data-sh="close">✕</button>
           </div>
           <div class="sh-body">
+            ${deltaMinHint}
             ${rowsHtml}
             <div id="sh-lap-err" class="sh-err"></div>
             <div class="sh-row" style="justify-content:space-between">
@@ -1066,15 +1084,29 @@ window.StudySubjectHub = (function () {
     if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = 'Saving…'; }
 
     try {
+      const app = getApp();
+      const timer = app?.getTimer?.();
+      const timerActive = Boolean(timer && (timer.running || timer.elapsedSec > 0));
+      const baseLapCount = Number(timer?.lapCount) || 0;
+      const timerKey = timer?.sessionKey || null;
       const insertedIds = [];
+      const createdSessions = [];
+      let totalLapMins = 0;
+
       data.sessions = data.sessions || [];
-      for (const item of toInsert) {
+      for (let i = 0; i < toInsert.length; i++) {
+        const item = toInsert[i];
+        totalLapMins += item.mins;
         if (item.ch && item.endSec != null && item.endSec > (item.ch.lastVideoTimestampSec || 0)) {
           item.ch.lastVideoTimestampSec = item.endSec;
         }
-        insertedIds.push(item.r.id);
-        data.sessions.unshift({
+        const idemKey = (timerActive && timerKey)
+          ? `timer:${timerKey}:lap:${baseLapCount + i + 1}`
+          : `lap:${item.r.id}`;
+        const sesObj = {
           id: item.r.id,
+          clientId: idemKey,
+          idempotencyKey: idemKey,
           date: todayYMD(),
           subjectId: item.r.subjectId,
           chapterId: item.ch?.id || null,
@@ -1089,15 +1121,31 @@ window.StudySubjectHub = (function () {
           notes: String(item.r.notes || '').trim(),
           source: 'focus',
           createdAt: Date.now()
-        });
+        };
+        insertedIds.push(item.r.id);
+        createdSessions.push(sesObj);
+        data.sessions.unshift(sesObj);
         try { localStorage.setItem('studyos.lastSubjectId', item.r.subjectId); } catch (_) {}
+      }
+
+      if (timerActive && app?.recordTimerLap) {
+        const curElapsedMs = Math.max(lapModalElapsedMs, (Number(timer?.elapsedSec) || 0) * 1000);
+        app.recordTimerLap(totalLapMins, curElapsedMs);
       }
 
       lastAnalyticsSig = '';
       closeModal();
       persist('');
+
+      // Directly persist every lap to PostgreSQL (with studyos.syncOutbox.v1 fallback if offline)
+      if (window.StudyCloudSync?.isActive?.() && window.StudyCloudSync?.syncSessionNow) {
+        for (const sesObj of createdSessions) {
+          window.StudyCloudSync.syncSessionNow(sesObj);
+        }
+      }
+
       showActionToast(
-        `✓ Saved ${toInsert.length} study lap${toInsert.length > 1 ? 's' : ''}`,
+        `✓ Saved ${toInsert.length} study lap${toInsert.length > 1 ? 's' : ''} (${fmtDur(totalLapMins)})`,
         () => {
           insertedIds.forEach(id => deleteSessionById(id, true));
           showActionToast('↩ Undone');

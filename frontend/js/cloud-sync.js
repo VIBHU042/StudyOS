@@ -175,6 +175,127 @@ window.StudyCloudSync = (function () {
     );
   }
 
+  const OUTBOX_KEY = 'studyos.syncOutbox.v1';
+  let outboxFlushing = false;
+  let remotePullTimer = null;
+  let bgPollInterval = null;
+
+  function loadOutbox() {
+    try {
+      const raw = localStorage.getItem(OUTBOX_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function saveOutbox(items) {
+    try { localStorage.setItem(OUTBOX_KEY, JSON.stringify(items)); } catch (_) {}
+  }
+
+  function enqueueOutbox(entry) {
+    const q = loadOutbox();
+    const key = entry.clientId || entry.idempotencyKey;
+    if (key && q.some(x => (x.clientId || x.idempotencyKey) === key)) return q;
+    q.push({ ...entry, queuedAt: Date.now() });
+    saveOutbox(q);
+    setStatus(navigator.onLine ? 'Pending sync' : 'Offline');
+    return q;
+  }
+
+  function normalizeSessionPayload(s, wid) {
+    const clientId = String(s.clientId || s.idempotencyKey || `ui:${s.id || Date.now()}`).slice(0, 100);
+    const minutes = Math.max(1, Math.round(Number(s.minutes ?? s.durationMin) || 1));
+    const questions = Math.max(0, Math.round(Number(s.questions) || 0));
+    const correct = Math.max(0, Math.min(questions, Math.round(Number(s.correct) || 0)));
+    const incorrect = s.incorrect != null ? Math.max(0, Math.round(Number(s.incorrect))) : Math.max(0, questions - correct);
+    const unanswered = Math.max(0, Math.round(Number(s.unanswered) || 0));
+    return {
+      workspaceId: wid,
+      clientId,
+      idempotencyKey: clientId,
+      deviceId: DEVICE_ID,
+      subjectId: s.subjectId || null,
+      chapterId: s.chapterId || null,
+      chapterName: s.chapter || s.chapterName || '',
+      localDate: s.date || s.localDate,
+      activity: s.activity || 'Study',
+      minutes,
+      questions,
+      correct,
+      incorrect,
+      unanswered,
+      lectureStartSec: s.lectureStartSec != null ? Math.max(0, Math.round(Number(s.lectureStartSec))) : null,
+      lectureEndSec: s.lectureEndSec != null ? Math.max(0, Math.round(Number(s.lectureEndSec))) : null,
+      notes: s.notes || s.note || '',
+      source: ['manual', 'focus', 'timer', 'migration'].includes(s.source) ? s.source : 'manual'
+    };
+  }
+
+  async function flushOutbox() {
+    if (outboxFlushing || !active || !api?.createSession) return { synced: 0, remaining: loadOutbox().length };
+    const q = loadOutbox();
+    if (!q.length) return { synced: 0, remaining: 0 };
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setStatus('Offline');
+      return { synced: 0, remaining: q.length };
+    }
+    outboxFlushing = true;
+    const remaining = [];
+    let synced = 0;
+    try {
+      for (const item of q) {
+        const targetWid = item.workspaceId || index?.activeId;
+        if (!targetWid) { remaining.push(item); continue; }
+        try {
+          await api.createSession(targetWid, item.payload);
+          synced++;
+        } catch (err) {
+          console.error('[StudyOS Sync Outbox] Failed to flush session:', err?.status, err?.message, item.clientId);
+          if (err && err.status >= 400 && err.status < 500 && err.status !== 429) {
+            window.StudyApp?.toast?.(`Session sync rejected: ${err.message || 'Invalid data'}`, 'bad');
+          } else {
+            remaining.push(item);
+          }
+        }
+      }
+      saveOutbox(remaining);
+      if (remaining.length) setStatus('Pending sync');
+      else if (synced > 0) setStatus('Saved');
+      return { synced, remaining: remaining.length };
+    } finally {
+      outboxFlushing = false;
+    }
+  }
+
+  async function syncSessionNow(sessionObj, widOverride = null) {
+    const wid = widOverride || index?.activeId || window.StudySession?.getWorkspaceId?.();
+    if (!active || !wid || !api?.createSession) return { ok: false, offline: true };
+    const payload = normalizeSessionPayload(sessionObj, wid);
+    try {
+      const res = await api.createSession(wid, payload);
+      setStatus('Saved');
+      if (res?.beatScreenTimeBonus?.awarded) {
+        window.StudyApp?.toast?.('🏆 Study Time beat your Screen Time! +75 Bonus XP', 'ok');
+      }
+      // Refresh authoritative server state so IDs, XP & chapters stay aligned across devices
+      setTimeout(() => { pullFromCloud(true).catch(() => {}); }, 250);
+      return { ok: true, res, clientId: payload.clientId };
+    } catch (err) {
+      console.error('[StudyOS Sync] POST /sessions failed:', err?.status, err?.message, payload.clientId);
+      const isClientErr = err && err.status >= 400 && err.status < 500 && err.status !== 429;
+      if (isClientErr) {
+        setStatus('Sync failed — Retry');
+        window.StudyApp?.toast?.(`Could not sync session: ${err.message || 'Invalid data'}`, 'bad');
+        return { ok: false, error: err };
+      }
+      enqueueOutbox({ workspaceId: wid, clientId: payload.clientId, payload });
+      window.StudyApp?.toast?.('Saved locally — syncing when online', 'warn');
+      return { ok: false, queued: true, clientId: payload.clientId };
+    }
+  }
+
   async function pullFromCloud(force = false) {
     if (!active || !index?.activeId) return null;
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
@@ -182,14 +303,16 @@ window.StudyCloudSync = (function () {
       return null;
     }
     const now = Date.now();
-    if (!force && now - lastPullAtMs < 2500) return null;
+    if (!force && now - lastPullAtMs < 2000) return null;
     lastPullAtMs = now;
     try {
       setStatus('Syncing…');
+      await flushOutbox();
       const mapped = await refreshWorkspace(index.activeId, true);
-      setStatus('Saved');
+      setStatus(loadOutbox().length ? 'Pending sync' : 'Saved');
       return mapped;
     } catch (err) {
+      console.warn('[StudyOS Sync] pullFromCloud failed:', err?.message);
       setStatus('Sync failed — Retry');
       return null;
     }
@@ -296,15 +419,17 @@ window.StudyCloudSync = (function () {
     for (const s of (next.sessions || [])) {
       const old = prevSesMap.get(s.id);
       if (!old) {
+        const clientId = String(s.clientId || s.idempotencyKey || `ui:${s.id}`).slice(0, 100);
         const payload = {
-          clientId: `ui:${s.id}`,
+          clientId,
+          idempotencyKey: clientId,
           deviceId: DEVICE_ID,
           subjectId: s.subjectId || null,
           chapterId: s.chapterId || null,
           chapterName: s.chapter || '',
           localDate: s.date,
           activity: s.activity || 'Study',
-          minutes: Math.max(0, Math.round(Number(s.minutes) || 0)),
+          minutes: Math.max(1, Math.round(Number(s.minutes) || 1)),
           questions: Math.max(0, Math.round(Number(s.questions) || 0)),
           correct: Math.max(0, Math.round(Number(s.correct) || 0)),
           incorrect: Math.max(0, Math.round(Number(s.incorrect) || 0)),
@@ -312,14 +437,18 @@ window.StudyCloudSync = (function () {
           lectureStartSec: s.lectureStartSec != null ? Math.max(0, Math.round(Number(s.lectureStartSec))) : null,
           lectureEndSec: s.lectureEndSec != null ? Math.max(0, Math.round(Number(s.lectureEndSec))) : null,
           notes: s.notes || '',
-          source: s.source || 'manual'
+          source: ['manual', 'focus', 'timer', 'migration'].includes(s.source) ? s.source : 'manual'
         };
-        if (payload.minutes < 1) payload.minutes = 1;
         try { await api.createSession(wid, payload); }
         catch (err) {
-          if (offline && (!navigator.onLine || err.status >= 500 || !err.status)) {
-            offline.enqueue({ type: 'session', workspaceId: wid, clientId: payload.clientId, payload });
-          } else { throw err; }
+          console.error('[StudyOS Sync] diffAndSync POST /sessions failed:', err?.status, err?.message, clientId);
+          if (!navigator.onLine || !err.status || err.status >= 500 || err.status === 429) {
+            enqueueOutbox({ workspaceId: wid, clientId, payload });
+            window.StudyApp?.toast?.('Saved locally — syncing when online', 'warn');
+          } else {
+            window.StudyApp?.toast?.(`Could not sync session: ${err.message || 'Invalid data'}`, 'bad');
+            throw err;
+          }
         }
       } else if (
         old.minutes !== s.minutes ||
@@ -347,7 +476,10 @@ window.StudyCloudSync = (function () {
           lectureStartSec: s.lectureStartSec != null ? Math.max(0, Math.round(Number(s.lectureStartSec))) : null,
           lectureEndSec: s.lectureEndSec != null ? Math.max(0, Math.round(Number(s.lectureEndSec))) : null,
           notes: s.notes || ''
-        }).catch(() => {});
+        }).catch((err) => {
+          console.error('[StudyOS Sync] PATCH /sessions failed:', err?.status, err?.message, s.id);
+          setStatus('Sync failed — Retry');
+        });
       }
     }
     for (const old of (prev.sessions || [])) {
@@ -499,12 +631,15 @@ window.StudyCloudSync = (function () {
         if (!active || !index?.activeId) return;
         if (p?.sourceDeviceId && p.sourceDeviceId === DEVICE_ID) return; // ignore our own echo
         if (p?.workspaceId && p.workspaceId !== index.activeId) return;
-        pullFromCloud(true);
+        clearTimeout(remotePullTimer);
+        remotePullTimer = setTimeout(() => { pullFromCloud(true); }, 400);
       };
       rt.on('sync:sessions_updated', handleRemoteUpdate);
       rt.on('workspace:updated', handleRemoteUpdate);
-      rt.on('connect', () => { if (active) pullFromCloud(false); });
-      rt.on('reconnect', () => { if (active) pullFromCloud(true); });
+      rt.on('workspace:sync', handleRemoteUpdate);
+      rt.on('study:updated', handleRemoteUpdate);
+      rt.on('connect', () => { if (active) { flushOutbox(); pullFromCloud(false); } });
+      rt.on('reconnect', () => { if (active) { flushOutbox(); pullFromCloud(true); } });
     }
 
     let wakeSyncTimer = null;
@@ -518,8 +653,19 @@ window.StudyCloudSync = (function () {
         const modalOpen = Boolean(document.getElementById('modal-root')?.innerHTML.trim());
         if (typing || modalOpen) return;
         pullFromCloud(false);
-      }, 800);
+      }, 600);
     };
+
+    if (!bgPollInterval) {
+      bgPollInterval = setInterval(() => {
+        if (!active || document.hidden) return;
+        const tag = document.activeElement?.tagName;
+        const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+        const modalOpen = Boolean(document.getElementById('modal-root')?.innerHTML.trim());
+        if (typing || modalOpen) return;
+        pullFromCloud(false);
+      }, 30000);
+    }
 
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden && active) scheduleWakeSync();
@@ -531,10 +677,10 @@ window.StudyCloudSync = (function () {
       if (active) scheduleWakeSync();
     });
     window.addEventListener('online', () => {
-      if (active) scheduleWakeSync();
+      if (active) { flushOutbox(); scheduleWakeSync(); }
     });
     document.addEventListener('click', (e) => {
-      if (e.target?.id === 'sync-status-pill' && lastStatus.startsWith('Sync failed')) {
+      if (e.target?.id === 'sync-status-pill' && (lastStatus.startsWith('Sync failed') || lastStatus === 'Pending sync')) {
         pullFromCloud(true);
       }
     });
@@ -583,9 +729,10 @@ window.StudyCloudSync = (function () {
       };
       window.StudySession?.setWorkspaceId?.(activeId);
 
+      await flushOutbox();
       const mapped = await refreshWorkspace(activeId, false);
       window.StudyApp?.setCloudMode?.(true, index, mapped);
-      setStatus('Saved');
+      setStatus(loadOutbox().length ? 'Pending sync' : 'Saved');
     } catch (err) {
       setStatus('Sync failed — Retry');
       window.StudySession?.toast?.(`Failed to load cloud data: ${err.message}`, true);
@@ -601,6 +748,10 @@ window.StudyCloudSync = (function () {
     isActive: () => active,
     getDeviceId: () => DEVICE_ID,
     getIndex: () => index,
+    getActiveWorkspaceId: () => index?.activeId || window.StudySession?.getWorkspaceId?.() || null,
+    getOutboxCount: () => loadOutbox().length,
+    syncSessionNow,
+    flushOutbox,
     pullFromCloud,
     loadWorkspace: async (wid) => {
       if (!active) return null;

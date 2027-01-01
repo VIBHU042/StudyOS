@@ -161,8 +161,16 @@ router.delete('/chapters/:chapterId', asyncHandler(async (req, res) => {
 }));
 
 // Study Sessions (manual + offline sync with clientId idempotency)
-const sessionSchema = z.object({
+const sessionSchema = z.preprocess((raw) => {
+  if (!raw || typeof raw !== 'object') return raw;
+  const o = { ...raw };
+  if (!o.clientId && o.idempotencyKey) o.clientId = String(o.idempotencyKey);
+  if (o.minutes === undefined && o.durationMin !== undefined) o.minutes = Number(o.durationMin);
+  if (o.notes === undefined && o.note !== undefined) o.notes = String(o.note);
+  return o;
+}, z.object({
   clientId: z.string().max(100).optional(),
+  idempotencyKey: z.string().max(100).optional(),
   subjectId: z.string().nullable().optional(),
   chapterId: z.string().nullable().optional(),
   chapterName: z.string().max(120).optional(),
@@ -177,7 +185,7 @@ const sessionSchema = z.object({
   lectureEndSec: z.number().int().min(0).nullable().optional(),
   notes: z.string().max(2000).optional(),
   source: z.string().max(40).optional()
-});
+}));
 
 const patchSessionSchema = z.object({
   subjectId: z.string().nullable().optional(),

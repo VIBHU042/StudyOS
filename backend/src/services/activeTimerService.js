@@ -17,6 +17,9 @@ const DEFAULT_ACTIVE_TIMER = Object.freeze({
   startedAt: null,
   endsAt: null,
   sessionKey: null,
+  loggedLapMin: 0,
+  lastLapElapsedMs: 0,
+  lapCount: 0,
   deviceId: null,
   updatedAt: null
 });
@@ -57,6 +60,9 @@ function normalizeActiveTimer(input = {}, base = DEFAULT_ACTIVE_TIMER) {
       ? (src.endsAt !== undefined ? toIsoOrNull(src.endsAt) : toIsoOrNull(safeBase.endsAt))
       : null,
     sessionKey: src.sessionKey !== undefined ? (src.sessionKey ? String(src.sessionKey).slice(0, 120) : null) : (safeBase.sessionKey || null),
+    loggedLapMin: Math.max(0, Math.min(1440, Math.round(Number(src.loggedLapMin ?? safeBase.loggedLapMin) || 0))),
+    lastLapElapsedMs: Math.max(0, Math.min(86400000, Math.round(Number(src.lastLapElapsedMs ?? safeBase.lastLapElapsedMs) || 0))),
+    lapCount: Math.max(0, Math.min(500, Math.round(Number(src.lapCount ?? safeBase.lapCount) || 0))),
     deviceId: src.deviceId !== undefined ? (src.deviceId ? String(src.deviceId).slice(0, 100) : null) : (safeBase.deviceId || null),
     updatedAt: src.updatedAt ? toIsoOrNull(src.updatedAt) : (safeBase.updatedAt || null)
   };
@@ -97,11 +103,14 @@ async function updateActiveFocusTimer(prisma, userId, patch = {}, options = {}) 
     current
   );
 
-  // If resetting to idle, wipe transient timing fields cleanly
+  // If resetting to idle, wipe transient timing and lap-tracking fields cleanly
   if (next.status === 'idle') {
     next.elapsedSec = 0;
     next.startedAt = null;
     next.endsAt = null;
+    next.loggedLapMin = 0;
+    next.lastLapElapsedMs = 0;
+    next.lapCount = 0;
   }
 
   rawNotifs.activeFocusTimer = next;
@@ -134,8 +143,15 @@ function emitWorkspaceSync(io, userId, { workspaceId, sourceDeviceId = null, rea
     reason,
     updatedAt: new Date().toISOString()
   };
-  io.to(`user:${userId}`).emit('sync:sessions_updated', payload);
-  io.to(`user:${userId}`).emit('workspace:updated', payload);
+  const targets = [`user:${userId}`, `workspace:${workspaceId}`];
+  for (const room of targets) {
+    const emitter = io.to(room);
+    if (!emitter || typeof emitter.emit !== 'function') continue;
+    emitter.emit('sync:sessions_updated', payload);
+    emitter.emit('workspace:updated', payload);
+    emitter.emit('workspace:sync', payload);
+    emitter.emit('study:updated', payload);
+  }
 }
 
 module.exports = {
